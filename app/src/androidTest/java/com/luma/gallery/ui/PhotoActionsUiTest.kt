@@ -185,29 +185,31 @@ class PhotoActionsUiTest {
         libraryFolders()
         assertFolderColumns(2)
         val before = compose.onNodeWithTag("folder-external_primary:$sourcePath").fetchSemanticsNode().boundsInRoot.width
-        compose.onNodeWithContentDescription("Open navigation menu").performClick()
-        compose.onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("navigation-drawer"))).performClick()
+        // Folders per row are set on the Folders page, in the arrangement beside the folder count (not in Settings).
+        compose.onNodeWithTag("arrangement-button").performClick()
         compose.onNodeWithTag("folder-columns-choice-3").performScrollTo().performClick()
-        // Android 12+: Settings shows whether Android still asks before every move and delete, and leads to its switch.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            compose.onNodeWithTag("media-management-access").performScrollTo().assertIsDisplayed()
-            compose.onNode(hasText("Move and delete without asking") and hasAnyAncestor(hasTestTag("media-management-access")), useUnmergedTree = true).assertExists()
-            capture("settings-media-management")
-        }
-        compose.onNodeWithContentDescription("Back").performClick()
+        androidx.test.espresso.Espresso.pressBack()
         assertFolderColumns(3)
         capture("folder-columns")
         val after = compose.onNodeWithTag("folder-external_primary:$sourcePath").fetchSemanticsNode().boundsInRoot.width
         assertTrue("Three columns make folder tiles smaller than two columns", after < before * .8f)
         assertEquals(3, AppPreferences(context).folderColumns())
+        // Android 12+: Settings shows whether Android still asks before every move and delete, and leads to its switch.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            compose.onNodeWithContentDescription("Open navigation menu").performClick()
+            compose.onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("navigation-drawer"))).performClick()
+            compose.onNodeWithTag("media-management-access").performScrollTo().assertIsDisplayed()
+            compose.onNode(hasText("Move and delete without asking") and hasAnyAncestor(hasTestTag("media-management-access")), useUnmergedTree = true).assertExists()
+            capture("settings-media-management")
+            compose.onNodeWithContentDescription("Back").performClick()
+        }
 
         compose.activityRule.scenario.recreate()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("folder-grid").fetchSemanticsNodes().isNotEmpty() }
         assertFolderColumns(3)
-        compose.onNodeWithContentDescription("Open navigation menu").performClick()
-        compose.onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("navigation-drawer"))).performClick()
+        compose.onNodeWithTag("arrangement-button").performClick()
         compose.onNodeWithTag("folder-columns-choice-3").performScrollTo().assertIsSelected()
-        compose.onNodeWithContentDescription("Back").performClick()
+        androidx.test.espresso.Espresso.pressBack()
     }
 
     @Test fun folderArrangementSwitchesToListAndFolderInfoShowsThePath() {
