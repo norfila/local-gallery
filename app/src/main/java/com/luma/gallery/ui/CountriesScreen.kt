@@ -76,6 +76,8 @@ fun CountriesScreen(
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     onColumnsChange: ((Int) -> Unit)? = null,
     bottomContentPadding: Dp = 24.dp,
+    /** A country to open straight away, for example from the statistics page. */
+    initialCountry: String? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val resources = LocalResources.current
@@ -95,7 +97,7 @@ fun CountriesScreen(
             }.sortedWith(compareBy<CountryPhotoGroup> { it.kind.ordinal }.thenComparator { a, b -> collator.compare(a.title, b.title) })
         }
     }
-    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedKey by rememberSaveable { mutableStateOf(initialCountry) }
     val selected = groups?.firstOrNull { it.key == selectedKey }
     BackHandler(enabled = selected != null && backHandlingEnabled) { selectedKey = null }
 

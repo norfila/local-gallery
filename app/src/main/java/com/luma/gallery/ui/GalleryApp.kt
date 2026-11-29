@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -102,6 +103,13 @@ fun GalleryApp(
 ) {
     var tab by rememberSaveable { mutableStateOf(when (model.startPage) { StartPage.ALBUMS -> Destination.ALBUMS; StartPage.PLACES -> Destination.PLACES; else -> Destination.LIBRARY }) }
     var countryView by rememberSaveable { mutableStateOf(model.startPage == StartPage.COUNTRIES) }
+    var statsView by rememberSaveable { mutableStateOf(false) }
+    // A tap on the statistics page opens the library or a country; Back then returns to the statistics with the
+    // search and filters they had.
+    var statsReturn by rememberSaveable { mutableStateOf(false) }
+    var statsReturnQuery by rememberSaveable(stateSaver = PhotoQuerySaver) { mutableStateOf(PhotoQuery()) }
+    var countryFocus by remember { mutableStateOf<String?>(null) }
+    val statsListState = rememberLazyListState()
     var hiddenPageOpen by rememberSaveable { mutableStateOf(false) }
     val hiddenView = hiddenPageOpen && tab == Destination.LIBRARY
     var selectedAlbumId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -222,7 +230,9 @@ fun GalleryApp(
     }
     val base = listing.base
     val filtered = listing.filtered
-    val showingFolders = !countryView && tab == Destination.LIBRARY && (hiddenView || libraryShortcut == LibraryShortcut.FOLDERS) && selectedFolderKey == null
+    // The library itself, not one of the pages that share its search: Countries, Statistics and Hidden.
+    val plainLibrary = tab == Destination.LIBRARY && !countryView && !statsView && !hiddenView
+    val showingFolders = !countryView && !statsView && tab == Destination.LIBRARY && (hiddenView || libraryShortcut == LibraryShortcut.FOLDERS) && selectedFolderKey == null
     val needsHiddenSetup = hiddenView && !hasAllFilesAccess && model.hiddenMediaFolders.isEmpty()
     fun showPhoto(photo: Photo) { libraryMenuOpen = false; focus.clearFocus(); keyboard?.hide(); viewerUris = filtered.map { it.uri }; viewerUri = photo.uri }
     BackHandler(!drawer.isOpen && (selected.isNotEmpty() || album != null || selectedFolderKey != null)) {
@@ -235,6 +245,8 @@ fun GalleryApp(
             libraryMenuOpen = false
             tab = Destination.ALBUMS
             countryView = false
+            statsView = false
+            statsReturn = false
             selectedFolderKey = null
             query = PhotoQuery()
             selected = emptySet()
@@ -268,7 +280,7 @@ fun GalleryApp(
     val touchExploration = rememberTouchExplorationEnabled()
     val barsMayHide = shortScreen && !touchExploration && selected.isEmpty() && !libraryMenuOpen && tab != Destination.PLACES
     SideEffect { bars.enabled = barsMayHide }
-    LaunchedEffect(barsMayHide, tab, countryView, hiddenView, libraryShortcut, selectedAlbumId, selectedFolderKey, query) { bars.show() }
+    LaunchedEffect(barsMayHide, tab, countryView, statsView, hiddenView, libraryShortcut, selectedAlbumId, selectedFolderKey, query) { bars.show() }
     val barsShown = !barsMayHide || !bars.hidden
     LaunchedEffect(model.error) {
         model.error?.let { snackbar.showSnackbar(it); model.clearError() }
@@ -280,17 +292,32 @@ fun GalleryApp(
         }
     }
 
-    fun navigate(destination: Destination, countries: Boolean = false, library: LibraryShortcut = LibraryShortcut.ALL, clearQuery: Boolean = true, hidden: Boolean = false) {
+    fun navigate(destination: Destination, countries: Boolean = false, library: LibraryShortcut = LibraryShortcut.ALL, clearQuery: Boolean = true,
+                 hidden: Boolean = false, stats: Boolean = false) {
         focus.clearFocus(); keyboard?.hide()
         libraryMenuOpen = false
-        tab = destination; countryView = countries; hiddenPageOpen = hidden
+        tab = destination; countryView = countries; statsView = stats; hiddenPageOpen = hidden
+        statsReturn = false; countryFocus = null
         libraryShortcut = library
         selectedAlbumId = null; selectedFolderKey = null; selected = emptySet()
         if (clearQuery) query = PhotoQuery()
         scope.launch { drawer.close() }
     }
+    /** From a statistics line to the library with its filter added, or to one country on the Countries page. */
+    fun openFromStatistics(criteria: PhotoQuery? = null, country: String? = null) {
+        val before = query
+        navigate(Destination.LIBRARY, countries = country != null, clearQuery = false)
+        if (criteria != null) query = before.addFilterCriteria(criteria, replaceConflicts = true)
+        countryFocus = country
+        statsReturnQuery = before; statsReturn = true
+    }
     // The Hidden page is a side trip: Back returns to the library, as does switching the page off.
     BackHandler(!drawer.isOpen && hiddenView && selected.isEmpty() && selectedFolderKey == null) { navigate(Destination.LIBRARY) }
+    BackHandler(!drawer.isOpen && statsReturn && !statsView && tab == Destination.LIBRARY && selected.isEmpty() && selectedFolderKey == null) {
+        val earlier = statsReturnQuery
+        navigate(Destination.LIBRARY, stats = true, clearQuery = false)
+        query = earlier
+    }
     LaunchedEffect(model.showHiddenMedia) { if (!model.showHiddenMedia && hiddenPageOpen) navigate(Destination.LIBRARY) }
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -300,15 +327,16 @@ fun GalleryApp(
                 .then(if (drawer.isClosed) Modifier.clearAndSetSemantics {} else Modifier)) {
               Column(Modifier.verticalScroll(rememberScrollState())) {
                 Spacer(Modifier.height(20.dp))
-                DrawerLink(stringResource(R.string.nav_library), Icons.Outlined.GridView, tab == Destination.LIBRARY && !countryView && !hiddenView && libraryShortcut == LibraryShortcut.ALL) { navigate(Destination.LIBRARY) }
-                DrawerLink(stringResource(R.string.view_photos), Icons.Outlined.PhotoLibrary, tab == Destination.LIBRARY && !countryView && !hiddenView && libraryShortcut == LibraryShortcut.PHOTOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.PHOTOS) }
-                DrawerLink(stringResource(R.string.view_videos), Icons.Outlined.Videocam, tab == Destination.LIBRARY && !countryView && !hiddenView && libraryShortcut == LibraryShortcut.VIDEOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.VIDEOS) }
-                DrawerLink(stringResource(R.string.view_folders), Icons.Outlined.FolderOpen, tab == Destination.LIBRARY && !countryView && !hiddenView && libraryShortcut == LibraryShortcut.FOLDERS) { navigate(Destination.LIBRARY, library = LibraryShortcut.FOLDERS) }
+                DrawerLink(stringResource(R.string.nav_library), Icons.Outlined.GridView, plainLibrary && libraryShortcut == LibraryShortcut.ALL) { navigate(Destination.LIBRARY) }
+                DrawerLink(stringResource(R.string.view_photos), Icons.Outlined.PhotoLibrary, plainLibrary && libraryShortcut == LibraryShortcut.PHOTOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.PHOTOS) }
+                DrawerLink(stringResource(R.string.view_videos), Icons.Outlined.Videocam, plainLibrary && libraryShortcut == LibraryShortcut.VIDEOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.VIDEOS) }
+                DrawerLink(stringResource(R.string.view_folders), Icons.Outlined.FolderOpen, plainLibrary && libraryShortcut == LibraryShortcut.FOLDERS) { navigate(Destination.LIBRARY, library = LibraryShortcut.FOLDERS) }
                 // Library views above the line, collections and places below.
                 HorizontalDivider(Modifier.padding(16.dp).testTag("drawer-divider-library"))
                 DrawerLink(stringResource(R.string.nav_albums), Icons.Outlined.CollectionsBookmark, tab == Destination.ALBUMS) { navigate(Destination.ALBUMS) }
                 DrawerLink(stringResource(R.string.nav_places), Icons.Outlined.Map, tab == Destination.PLACES) { navigate(Destination.PLACES) }
                 DrawerLink(stringResource(R.string.nav_countries), Icons.Outlined.Public, countryView) { navigate(Destination.LIBRARY, countries = true) }
+                DrawerLink(stringResource(R.string.nav_statistics), Icons.Outlined.BarChart, statsView) { navigate(Destination.LIBRARY, stats = true) }
                 if (model.showHiddenMedia) DrawerLink(stringResource(R.string.hidden_title), Icons.Outlined.VisibilityOff, hiddenView) {
                     navigate(Destination.LIBRARY, hidden = true)
                 }
@@ -400,7 +428,7 @@ fun GalleryApp(
                             IconButton(onClick = { albumOptions = album }) { Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.album_options)) }
                         }
                     }
-                    if (!countryView && tab != Destination.PLACES && !needsHiddenSetup) {
+                    if (!countryView && !statsView && tab != Destination.PLACES && !needsHiddenSetup) {
                         val folderCount = remember(showingFolders, filtered) { if (showingFolders) filtered.map { it.folderKey }.distinct().size else 0 }
                         CompactLibraryContext(
                             view = if (tab == Destination.LIBRARY && selectedFolderKey == null) stringResource(if (hiddenView) R.string.hidden_title else libraryShortcut.labelRes) else null,
@@ -427,7 +455,7 @@ fun GalleryApp(
                         onPhotoGroupClick = { photo, group -> if (selected.isNotEmpty()) selected = selected.toggle(photo.uri) else { showPhoto(photo); viewerUris = group.map { it.uri } } },
                         backHandlingEnabled = !drawer.isOpen && selected.isEmpty(), columns = model.photoColumns, layout = model.photoLayout,
                         selectedUris = selected, onSelectionChange = { selected = it },
-                        onColumnsChange = model::changePhotoColumns, bottomContentPadding = 114.dp + systemBottom)
+                        onColumnsChange = model::changePhotoColumns, bottomContentPadding = 114.dp + systemBottom, initialCountry = countryFocus)
                 } else if (hiddenView && selectedFolderKey == null && (needsHiddenSetup || base.isEmpty())) {
                     if (needsHiddenSetup) HiddenSetup(hiddenActions, onStorageAccess = onRequestPhotos, modifier = Modifier.weight(1f), bottomInset = systemBottom)
                     else HiddenEmpty(model.scanningHidden, onManage = { hiddenAccessOpen = true })
@@ -448,7 +476,10 @@ fun GalleryApp(
                             action = stringResource(if (base.isNotEmpty()) R.string.filters_clear else if (album != null) R.string.album_add_photos else R.string.library_refresh),
                             onAction = { if (base.isNotEmpty()) query = PhotoQuery() else if (album != null) pickingForAlbum = album.id else model.refresh() },
                         )
-                    } else PhotoGrid(filtered, selected,
+                    } else if (statsView) StatisticsScreen(filtered, hasLocationAccess, onRequestLocation,
+                        onFilter = { openFromStatistics(criteria = it) }, onCountry = { openFromStatistics(country = it) },
+                        modifier = Modifier.weight(1f), bottomContentPadding = 114.dp + systemBottom, listState = statsListState)
+                    else PhotoGrid(filtered, selected,
                         onClick = { photo -> if (selected.isNotEmpty()) selected = selected.toggle(photo.uri) else showPhoto(photo) },
                         onLongClick = { selected = selected.toggle(it.uri) },
                         modifier = Modifier.weight(1f), groupByMonth = order == PhotoOrder.NEWEST || order == PhotoOrder.OLDEST,
@@ -498,9 +529,9 @@ fun GalleryApp(
       else FloatingGalleryNavigation(tab.ordinal, onSelect = { index ->
           val destination = Destination.entries[index]
           focus.clearFocus(); keyboard?.hide()
-          if (destination == Destination.LIBRARY && tab == Destination.LIBRARY && !countryView && !hiddenView) libraryMenuOpen = !libraryMenuOpen
+          if (destination == Destination.LIBRARY && plainLibrary) libraryMenuOpen = !libraryMenuOpen
           else navigate(destination, clearQuery = destination == Destination.LIBRARY || tab == Destination.ALBUMS || destination == Destination.ALBUMS)
-      }, libraryMenuExpanded = libraryMenuOpen, libraryMenuAvailable = tab == Destination.LIBRARY && !countryView && !hiddenView,
+      }, libraryMenuExpanded = libraryMenuOpen, libraryMenuAvailable = plainLibrary,
           currentLibraryView = libraryShortcut, onLibraryMenuDismiss = { libraryMenuOpen = false },
           onLibraryViewSelect = { shortcut ->
               libraryShortcut = shortcut; libraryMenuOpen = false

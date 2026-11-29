@@ -338,6 +338,44 @@ class GalleryUiTest {
         compose.waitUntil(20_000) { compose.onAllNodesWithText("2 PHOTOS").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun statisticsFollowTheSearchAndOpenTheirPhotos() {
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Has GPS location").fetchSemanticsNodes().size >= 2 }
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        drawerItem("Statistics").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("statistics-screen").fetchSemanticsNodes().isNotEmpty() }
+        // Like Countries, the page follows the search, so only the two QA photos count.
+        searchQaPhotos()
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Photos") and hasText("2") and hasAnyAncestor(hasTestTag("statistics-overview"))).fetchSemanticsNodes().isNotEmpty() }
+        // Both photos' details were read before the page opened, so it has nothing left to fill in.
+        compose.onAllNodesWithTag("statistics-reading").assertCountEquals(0)
+        capture("statistics")
+        // The page builds only the lines on screen; lines further down are reached by scrolling.
+        val page = compose.onNodeWithTag("statistics-screen")
+        page.performScrollToNode(hasTestTag("stat-camera-gallery test camera"))
+        compose.onNodeWithTag("stat-camera-gallery test camera").assert(hasText("Gallery Test Camera")).assert(hasText("2"))
+        page.performScrollToNode(hasTestTag("stat-rating-rating-2"))
+        compose.onNodeWithTag("stat-rating-rating-5").assert(hasText("5 stars")).assert(hasText("1"))
+        compose.onNodeWithTag("stat-rating-rating-2").assert(hasText("2 stars")).assert(hasText("1"))
+
+        // A line opens the library with its filter; the chip reads like one set by hand.
+        page.performScrollToNode(hasTestTag("stat-aperture-APERTURE-2.8"))
+        compose.onNodeWithTag("stat-aperture-APERTURE-2.8").assert(hasText("f/2.8")).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Aperture = f/2.8").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("2 PHOTOS").fetchSemanticsNodes().isNotEmpty() }
+        // Back returns to the statistics, with the search but without the line's filter.
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("statistics-screen").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Aperture = f/2.8").assertCountEquals(0)
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Photos") and hasText("2") and hasAnyAncestor(hasTestTag("statistics-overview"))).fetchSemanticsNodes().isNotEmpty() ||
+            compose.onAllNodesWithTag("stat-aperture-APERTURE-2.8").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithTag("statistics-screen").performScrollToNode(hasTestTag("stat-rating-rating-5"))
+        compose.onNodeWithTag("stat-rating-rating-5").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("1 PHOTO").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").assertExists()
+        compose.onNodeWithContentDescription("gallery-qa-coast.jpg").assertDoesNotExist()
+    }
+
     private fun drawerItem(label: String): SemanticsNodeInteraction =
         compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("navigation-drawer")))
 

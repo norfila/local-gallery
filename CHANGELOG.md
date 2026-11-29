@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Statistics page in the side menu: photos and videos per year and month, places and countries, cameras, lenses, ratings, ISO, aperture, focal length, resolution, largest folders and file types. It follows the search and filters, and a tap on a line opens those photos.
+
 ### Fixed
 - When reading photo details took longer than a moment (first start, large libraries), the library stopped showing new details after the first batch until the next refresh, so ratings, GPS and cameras could be missing.
 

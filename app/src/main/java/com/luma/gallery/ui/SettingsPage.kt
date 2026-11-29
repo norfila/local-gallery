@@ -312,8 +312,9 @@ private fun SettingsFooterLink(label: String, icon: ImageVector, value: String? 
     }
 }
 
+/** A titled card of rows; Settings and Statistics share it. */
 @Composable
-private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Text(title, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge,
         fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
     Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceVariant,
@@ -323,7 +324,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsRowDivider() {
+internal fun SettingsRowDivider() {
     HorizontalDivider(Modifier.padding(start = 44.dp, end = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
