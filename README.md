@@ -24,7 +24,7 @@ More detail: [docs/guide.md](docs/guide.md)
 
 ## Install
 
-- **Google Play:** [Local Gallery](https://play.google.com/store/apps/details?id=com.norfila.gallery) (the first release is in review).
+- **Google Play:** [Local Gallery](https://play.google.com/store/apps/details?id=com.norfila.gallery).
 - **Full version (APK):** download `Gallery-<version>.apk` from [Releases](https://github.com/norfila/local-gallery/releases). It installs as **Gallery** next to the Play version and can also use "All files access" for the Hidden page, which Google Play does not allow. Android asks once to allow installing from your browser or file manager.
 
 Android 8.0 or newer. The app is in English and German; it follows the phone's language or the one chosen in Settings.
@@ -34,6 +34,7 @@ Android 8.0 or newer. The app is in English and German; it follows the phone's l
 - **Photos and videos** (media or storage access): to show and manage your library.
 - **Photo locations** (`ACCESS_MEDIA_LOCATION`): to read GPS from photos for the map and countries. The app never asks for your current location.
 - **Internet**: only for the online map, and only after you agree to load it.
+- **Network state** (`ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`): declared for the map library, which checks whether the phone is online. Android grants both at install, without asking.
 - **Media management** (`MANAGE_MEDIA`, Android 12+, optional): moves and deletes without Android asking each time.
 - **Wallpaper**: to set a photo as wallpaper.
 - **All files access** (sideloaded full version only, optional): for the Hidden page.
