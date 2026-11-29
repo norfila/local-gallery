@@ -160,7 +160,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                     val now = SystemClock.uptimeMillis()
                     if (now - lastPublished >= 750L || index == initial.lastIndex) {
                         loaded = index + 1
-                        publishPhotos(enriched)
+                        // A copy each time: publishing the list that is still being filled in would be the same
+                        // object as last time, so the screen would not notice the newer details.
+                        publishPhotos(enriched.toList())
                         lastPublished = now
                     }
                 }
