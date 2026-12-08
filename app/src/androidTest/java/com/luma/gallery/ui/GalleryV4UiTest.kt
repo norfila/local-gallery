@@ -326,7 +326,7 @@ class GalleryV4UiTest {
         addFourStarRule()
         compose.onNodeWithTag("favorite-selected-filters").performScrollTo().performClick()
         compose.onNodeWithTag("favorite-name").performTextReplacement("Best QA")
-        compose.onNode(hasText("Save favorite") and hasClickAction()).performClick()
+        compose.onNode(hasText("Save search") and hasClickAction()).performClick()
         compose.waitUntil(10_000) { AppPreferences(context).favoriteFilters().any { it.name == "Best QA" } }
         compose.showSearchResults()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("1 PHOTO").fetchSemanticsNodes().isNotEmpty() }
@@ -341,21 +341,21 @@ class GalleryV4UiTest {
         compose.onNodeWithText("gallery-v4-$suffix-").assertExists()
         compose.onNodeWithText("Best QA").assertDoesNotExist()
         compose.onNodeWithTag("search-open").performClick()
-        compose.onNodeWithContentDescription("Add favorite Best QA").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Add saved search Best QA").performScrollTo().performClick()
         compose.showSearchResults()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("1 PHOTO").fetchSemanticsNodes().isNotEmpty() }
         compose.activityRule.scenario.recreate()
         searchFixtures()
         compose.onNodeWithTag("search-open").performClick()
         compose.onNodeWithText("Best QA").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Add favorite Best QA").performClick()
+        compose.onNodeWithContentDescription("Add saved search Best QA").performClick()
         // The count runs on a worker; until it is ready the button just says "Show results".
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasTestTag("search-result-count") and hasText("Show 1 photo"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag("search-result-count", useUnmergedTree = true).assertTextEquals("Show 1 photo")
-        compose.onNodeWithContentDescription("Manage favorites").performClick()
-        compose.onNodeWithContentDescription("Delete favorite Best QA").performClick()
+        compose.onNodeWithContentDescription("Manage saved searches").performClick()
+        compose.onNodeWithContentDescription("Delete saved search Best QA").performClick()
         compose.waitUntil(10_000) { AppPreferences(context).favoriteFilters().none { it.name == "Best QA" } }
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithText("Best QA").assertDoesNotExist()

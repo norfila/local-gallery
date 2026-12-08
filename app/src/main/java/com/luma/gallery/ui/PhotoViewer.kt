@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -134,6 +135,9 @@ fun PhotoViewer(
     onEdit: ((Photo) -> Unit)? = null,
     onMove: ((Photo) -> Unit)? = null,
     onDelete: ((Photo) -> Unit)? = null,
+    /** Adds or removes the heart; the viewer shows it only where [canFavorite] allows. */
+    onFavorite: ((Photo) -> Unit)? = null,
+    canFavorite: (Photo) -> Boolean = { true },
 ) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -324,6 +328,8 @@ fun PhotoViewer(
                 ViewerBottomBar(
                     video = video.takeIf { photo.isVideo },
                     onShare = { sharePhotos(context, listOf(photo)) },
+                    favorite = photo.favorite,
+                    onFavorite = onFavorite?.takeIf { canFavorite(photo) }?.let { mark -> { mark(photo) } },
                     onEdit = onEdit?.takeIf { !photo.isVideo }?.let { edit -> { edit(photo) } },
                     onDelete = onDelete?.let { delete -> { delete(photo) } },
                     onDetails = { animateDetails(1f) },
@@ -456,7 +462,7 @@ private fun ViewerMenuItem(label: Int, icon: ImageVector, tag: String, onClick: 
 @Composable
 private fun ViewerBottomBar(
     video: ViewerVideo?,
-    onShare: () -> Unit, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDetails: () -> Unit,
+    onShare: () -> Unit, favorite: Boolean, onFavorite: (() -> Unit)?, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?, onDetails: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -472,6 +478,9 @@ private fun ViewerBottomBar(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             ViewerAction(Icons.Outlined.Share, R.string.viewer_share, "viewer-share", onShare)
+            if (onFavorite != null) ViewerAction(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, R.string.photo_favorite,
+                "viewer-favorite", onFavorite, tint = if (favorite) ViewerAccent else ViewerWhite,
+                description = stringResource(if (favorite) R.string.photo_favorite_remove else R.string.photo_favorite_add))
             if (onEdit != null) ViewerAction(Icons.Outlined.Edit, R.string.viewer_edit, "viewer-edit", onEdit)
             if (onDelete != null) ViewerAction(Icons.Outlined.DeleteOutline, R.string.action_delete, "viewer-delete", onDelete)
         }
@@ -479,11 +488,13 @@ private fun ViewerBottomBar(
 }
 
 @Composable
-private fun ViewerAction(icon: ImageVector, labelRes: Int, tag: String, onClick: () -> Unit, label: String? = null, tint: Color = ViewerWhite) {
+private fun ViewerAction(icon: ImageVector, labelRes: Int, tag: String, onClick: () -> Unit, label: String? = null, tint: Color = ViewerWhite,
+                         description: String? = null) {
     val text = label ?: stringResource(labelRes)
+    val spoken = description ?: text
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).widthIn(min = 64.dp).padding(horizontal = 10.dp, vertical = 6.dp)
-            .testTag(tag).semantics { contentDescription = text },
+            .testTag(tag).semantics { contentDescription = spoken },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))

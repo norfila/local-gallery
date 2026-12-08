@@ -11,7 +11,8 @@ A calm, fast gallery for the photos and videos on your Android phone. Everything
 ## Features
 
 - Photos, videos and folders by month, as grid, masonry or list
-- Search and filters for rating, camera, date, GPS, size and exposure, saved as favorites
+- Search and filters for rating, camera, date, GPS, size and exposure, kept as saved searches
+- Favorites with a heart, and a statistics page for the library
 - Map of where photos were taken, with a simple and a satellite view
 - Photos grouped by country, worked out on the phone without an online service
 - Albums without copying files, linked folders and home-screen widgets

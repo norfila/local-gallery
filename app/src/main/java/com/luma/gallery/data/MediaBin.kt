@@ -28,9 +28,7 @@ class MediaBin(context: Context) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
 
-    /** The MediaStore row used for writes; an externally opened item may carry its library identity. */
-    fun mediaStoreUri(photo: Photo): Uri? = Uri.parse(photo.libraryUri ?: photo.uri)
-        .takeIf { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority == MediaStore.AUTHORITY && it.lastPathSegment?.toLongOrNull() != null }
+    fun mediaStoreUri(photo: Photo): Uri? = com.luma.gallery.data.mediaStoreUri(photo)
 
     fun canBin(photo: Photo): Boolean = supported && mediaStoreUri(photo) != null
 

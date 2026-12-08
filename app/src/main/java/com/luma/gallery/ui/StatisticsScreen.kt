@@ -18,14 +18,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Camera
+import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Iso
+import androidx.compose.material.icons.outlined.Lens
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,6 +67,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.luma.gallery.R
@@ -57,6 +76,7 @@ import com.luma.gallery.data.LibraryStats
 import com.luma.gallery.data.Photo
 import com.luma.gallery.data.PhotoQuery
 import com.luma.gallery.data.StatEntry
+import com.luma.gallery.data.StatisticsSection
 import com.luma.gallery.data.YearStat
 import com.luma.gallery.data.formatNumber
 import com.luma.gallery.data.libraryStats
@@ -90,7 +110,12 @@ fun StatisticsScreen(
     bottomContentPadding: Dp = 24.dp,
     /** Kept by the caller, so Back from a tapped line returns to the same place on the page. */
     listState: LazyListState = rememberLazyListState(),
+    /** The cards to show below the overview, and how to change that choice. */
+    sections: Set<StatisticsSection> = StatisticsSection.defaults,
+    onSectionShown: (StatisticsSection, Boolean) -> Unit = { _, _ -> },
 ) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) StatisticsSectionsSheet(sections, onSectionShown, onDismiss = { choosing = false })
     val context = LocalContext.current.applicationContext
     val resolver = remember(context) { CountryResolver(context) }
     val stats by produceState<LibraryStats?>(null, photos, hasLocationPermission) {
@@ -111,8 +136,13 @@ fun StatisticsScreen(
     ) {
         item {
             Column(Modifier.padding(bottom = 6.dp)) {
-                Text(stringResource(R.string.nav_statistics), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.nav_statistics), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                    IconButton(onClick = { choosing = true }, modifier = Modifier.testTag("statistics-sections")) {
+                        Icon(Icons.Outlined.Tune, stringResource(R.string.stats_choose_sections), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(stringResource(R.string.stats_subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -131,17 +161,22 @@ fun StatisticsScreen(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item { StatSection(stringResource(R.string.stats_section_overview)) { Overview(current, locale, ::number) } }
-        if (current.years.isNotEmpty()) item {
+        if (StatisticsSection.YEARS in sections && current.years.isNotEmpty()) item {
             StatSection(stringResource(R.string.stats_section_years)) { Years(current.years, current.undated, locale, ::number, onFilter) }
         }
-        item { StatSection(stringResource(R.string.stats_section_places)) { Places(current, hasLocationPermission, onRequestLocation, locale, ::number, onFilter, onCountry) } }
-        if (current.cameras.isNotEmpty()) item {
+        if (StatisticsSection.PLACES in sections) item { StatSection(stringResource(R.string.stats_section_places)) { Places(current, hasLocationPermission, onRequestLocation, locale, ::number, onFilter, onCountry) } }
+        if (StatisticsSection.FAVORITES in sections && current.favorites.count > 0) item {
+            StatSection(stringResource(R.string.nav_favorites)) {
+                EntryLines(listOf(current.favorites), "favorites", ::number, onFilter = onFilter, most = current.total) { stringResource(R.string.nav_favorites) }
+            }
+        }
+        if (StatisticsSection.CAMERAS in sections && current.cameras.isNotEmpty()) item {
             StatSection(stringResource(R.string.stats_section_cameras)) { EntryLines(current.cameras, "camera", ::number, onFilter = onFilter) { it.name } }
         }
-        if (current.lenses.isNotEmpty()) item {
+        if (StatisticsSection.LENSES in sections && current.lenses.isNotEmpty()) item {
             StatSection(stringResource(R.string.stats_section_lenses)) { EntryLines(current.lenses, "lens", ::number) { it.name } }
         }
-        if (current.ratings.isNotEmpty()) item {
+        if (StatisticsSection.RATINGS in sections && current.ratings.isNotEmpty()) item {
             StatSection(stringResource(R.string.section_ratings)) {
                 EntryLines(current.ratings, "rating", ::number, onFilter = onFilter) { entry ->
                     val stars = entry.name.toInt()
@@ -149,31 +184,77 @@ fun StatisticsScreen(
                 }
             }
         }
-        if (current.iso.isNotEmpty()) item {
+        if (StatisticsSection.ISO in sections && current.iso.isNotEmpty()) item {
             StatSection(stringResource(R.string.field_iso)) {
                 // ISO values are whole numbers, so a range that ends before 800 ends at 799.
                 EntryLines(current.iso, "iso", ::number, onFilter = onFilter) { rangeLabel(it, "") { high -> formatNumber(high - 1) } }
             }
         }
-        if (current.apertures.isNotEmpty()) item {
+        if (StatisticsSection.APERTURE in sections && current.apertures.isNotEmpty()) item {
             StatSection(stringResource(R.string.field_aperture)) { EntryLines(current.apertures, "aperture", ::number, onFilter = onFilter) { "f/${it.name}" } }
         }
-        if (current.focalLengths.isNotEmpty()) item {
+        if (StatisticsSection.FOCAL_LENGTH in sections && current.focalLengths.isNotEmpty()) item {
             StatSection(stringResource(R.string.field_focal_length)) { EntryLines(current.focalLengths, "focal", ::number, onFilter = onFilter) { "${it.name} mm" } }
         }
-        if (current.resolutions.isNotEmpty()) item {
+        if (StatisticsSection.RESOLUTION in sections && current.resolutions.isNotEmpty()) item {
             StatSection(stringResource(R.string.field_resolution)) { EntryLines(current.resolutions, "resolution", ::number, onFilter = onFilter) { rangeLabel(it, " MP") } }
         }
-        if (current.folders.isNotEmpty()) item {
+        if (StatisticsSection.FOLDERS in sections && current.folders.isNotEmpty()) item {
             StatSection(stringResource(R.string.stats_section_folders)) {
                 // Sorted by size, so the size is the number at the end and the item count sits beside it.
                 EntryLines(current.folders, "folder", ::number, onFilter = onFilter, byBytes = true) { it.name }
             }
         }
-        if (current.fileTypes.isNotEmpty()) item {
+        if (StatisticsSection.FILE_TYPES in sections && current.fileTypes.isNotEmpty()) item {
             StatSection(stringResource(R.string.stats_section_file_types)) { EntryLines(current.fileTypes, "type", ::number, showBytes = true) { it.name } }
         }
+        // Cards someone has not turned on yet are one tap away, without a trip to the top of the page.
+        if (StatisticsSection.entries.any { it !in sections }) item {
+            TextButton(onClick = { choosing = true }, modifier = Modifier.padding(top = 10.dp).testTag("statistics-more-sections")) {
+                Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.stats_more_sections))
+            }
+        }
     }
+}
+
+/** Switches for the cards below the overview: general ones first, then the photography details. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun StatisticsSectionsSheet(sections: Set<StatisticsSection>, onSectionShown: (StatisticsSection, Boolean) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp, modifier = Modifier.testTag("statistics-sections-sheet")) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+            Text(stringResource(R.string.stats_choose_sections), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.stats_sections_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf(false, true).forEach { photography ->
+                Spacer(Modifier.height(4.dp))
+                SettingsSection(stringResource(if (photography) R.string.stats_sections_photography else R.string.stats_sections_general)) {
+                    StatisticsSection.entries.filter { it.photography == photography }.forEachIndexed { index, section ->
+                        if (index > 0) SettingsRowDivider()
+                        SwitchRow(stringResource(section.labelRes), section.icon(), section in sections, "statistics-section-${section.name.lowercase()}",
+                            { onSectionShown(section, it) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun StatisticsSection.icon(): ImageVector = when (this) {
+    StatisticsSection.YEARS -> Icons.Outlined.CalendarMonth
+    StatisticsSection.PLACES -> Icons.Outlined.Public
+    StatisticsSection.FAVORITES -> Icons.Outlined.FavoriteBorder
+    StatisticsSection.CAMERAS -> Icons.Outlined.PhotoCamera
+    StatisticsSection.FOLDERS -> Icons.Outlined.FolderOpen
+    StatisticsSection.FILE_TYPES -> Icons.Outlined.Description
+    StatisticsSection.RATINGS -> Icons.Outlined.StarOutline
+    StatisticsSection.LENSES -> Icons.Outlined.Lens
+    StatisticsSection.ISO -> Icons.Outlined.Iso
+    StatisticsSection.APERTURE -> Icons.Outlined.Camera
+    StatisticsSection.FOCAL_LENGTH -> Icons.Outlined.CenterFocusStrong
+    StatisticsSection.RESOLUTION -> Icons.Outlined.AspectRatio
 }
 
 @Composable

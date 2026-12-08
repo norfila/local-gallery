@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -45,7 +46,7 @@ internal fun moveOrigins(photos: List<Photo>): Map<String, List<Photo>> = photos
  * it and the Back button go to whatever is underneath.
  */
 @Composable
-internal fun ActionNote(message: String, action: String, onAction: () -> Unit, onDismiss: () -> Unit, seconds: Int = 7) {
+internal fun ActionNote(message: String, action: String, onAction: () -> Unit, onDismiss: () -> Unit, seconds: Int = 7, bottom: Dp = 100.dp) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(message) { delay(seconds * 1000L); currentOnDismiss() }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -57,7 +58,7 @@ internal fun ActionNote(message: String, action: String, onAction: () -> Unit, o
                 addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             }
         }
-        Surface(Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 100.dp).widthIn(max = 520.dp).testTag("action-note"),
+        Surface(Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = bottom).widthIn(max = 520.dp).testTag("action-note"),
             shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 6.dp) {
             Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(message, Modifier.weight(1f, fill = false).padding(vertical = 14.dp), color = MaterialTheme.colorScheme.inverseOnSurface,

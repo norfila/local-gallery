@@ -18,6 +18,55 @@ enum class ColorPalette(@StringRes val labelRes: Int) {
     PURPLE(R.string.palette_purple), PINK(R.string.palette_pink), RED(R.string.palette_red), ORANGE(R.string.palette_orange),
     OLIVE(R.string.palette_olive), GRAY(R.string.palette_gray),
 }
+/**
+ * The cards of the statistics page below the overview. The general ones are shown at first; the photography ones
+ * (exposure, lenses, ratings) wait until someone turns them on. Stored by name, so the order can change.
+ */
+enum class StatisticsSection(@StringRes val labelRes: Int, val photography: Boolean = false) {
+    YEARS(R.string.stats_section_years), PLACES(R.string.stats_section_places), FAVORITES(R.string.nav_favorites),
+    CAMERAS(R.string.stats_section_cameras), FOLDERS(R.string.stats_section_folders), FILE_TYPES(R.string.stats_section_file_types),
+    RATINGS(R.string.section_ratings, photography = true), LENSES(R.string.stats_section_lenses, photography = true),
+    ISO(R.string.field_iso, photography = true), APERTURE(R.string.field_aperture, photography = true),
+    FOCAL_LENGTH(R.string.field_focal_length, photography = true), RESOLUTION(R.string.field_resolution, photography = true),
+    ;
+
+    companion object {
+        val defaults: Set<StatisticsSection> get() = entries.filterNot { it.photography }.toSet()
+    }
+}
+/**
+ * The pages the floating bar at the bottom can hold, in the bar's order. Library always comes first: a second tap
+ * on it opens its views (photos, videos, folders), and Back from the other pages returns there. Stored by name.
+ */
+enum class NavigationItem(@StringRes val labelRes: Int) {
+    LIBRARY(R.string.nav_library), ALBUMS(R.string.nav_albums), FAVORITES(R.string.nav_favorites), MAP(R.string.nav_places),
+    COUNTRIES(R.string.nav_countries), STATISTICS(R.string.nav_statistics),
+    ;
+
+    companion object {
+        /** The bar as it has always been. */
+        val defaults: List<NavigationItem> = listOf(LIBRARY, ALBUMS, MAP)
+        /** Five fit side by side on a phone, labels included. */
+        const val MAX = 5
+
+        /** Library plus at least one other page, in the bar's order, at most [MAX]; anything else is the default bar. */
+        fun normalized(items: Collection<NavigationItem>): List<NavigationItem> {
+            val chosen = items.toSet() + LIBRARY
+            val ordered = entries.filter { it in chosen }
+            return if (ordered.size !in 2..MAX) defaults else ordered
+        }
+
+        /** Reads what Settings stored (names, comma separated); names it does not know are skipped. */
+        fun parse(stored: String?): List<NavigationItem> =
+            stored?.split(',')?.mapNotNull { name -> entries.firstOrNull { it.name == name.trim() } }?.let(::normalized) ?: defaults
+    }
+}
+
+/** How tall the floating bar is; without labels it is lower still (see ui/FloatingNavigation.kt). */
+enum class NavigationSize(@StringRes val labelRes: Int) {
+    SMALL(R.string.navigation_size_small), MEDIUM(R.string.navigation_size_medium), LARGE(R.string.navigation_size_large),
+}
+
 enum class StartPage(@StringRes val labelRes: Int) {
     LIBRARY(R.string.nav_library), PHOTOS(R.string.view_photos), VIDEOS(R.string.view_videos), FOLDERS(R.string.view_folders),
     ALBUMS(R.string.nav_albums), PLACES(R.string.nav_places), COUNTRIES(R.string.nav_countries),
@@ -34,6 +83,26 @@ class AppPreferences(context: Context) {
         ColorPalette.valueOf(preferences.getString("color_palette", ColorPalette.SAGE.name)!!)
     }.getOrDefault(ColorPalette.SAGE)
     fun setColorPalette(palette: ColorPalette) { preferences.edit().putString("color_palette", palette.name).apply() }
+    /** The statistics cards someone chose to see; the general ones until they choose. */
+    fun statisticsSections(): Set<StatisticsSection> = runCatching {
+        preferences.getString("statistics_sections", null)?.split(',')?.filter { it.isNotBlank() }
+            ?.mapNotNull { name -> StatisticsSection.entries.firstOrNull { it.name == name } }?.toSet()
+    }.getOrNull() ?: StatisticsSection.defaults
+    fun setStatisticsSections(sections: Set<StatisticsSection>) {
+        preferences.edit().putString("statistics_sections", sections.joinToString(",") { it.name }).apply()
+    }
+    fun navigationItems(): List<NavigationItem> =
+        runCatching { NavigationItem.parse(preferences.getString("navigation_items", null)) }.getOrDefault(NavigationItem.defaults)
+    fun setNavigationItems(items: List<NavigationItem>) {
+        preferences.edit().putString("navigation_items", NavigationItem.normalized(items).joinToString(",") { it.name }).apply()
+    }
+    /** Labels under the bar's icons; without them the bar is lower. */
+    fun navigationLabels(): Boolean = runCatching { preferences.getBoolean("navigation_labels", true) }.getOrDefault(true)
+    fun setNavigationLabels(labels: Boolean) { preferences.edit().putBoolean("navigation_labels", labels).apply() }
+    fun navigationSize(): NavigationSize = runCatching {
+        NavigationSize.valueOf(preferences.getString("navigation_size", null) ?: NavigationSize.MEDIUM.name)
+    }.getOrDefault(NavigationSize.MEDIUM)
+    fun setNavigationSize(size: NavigationSize) { preferences.edit().putString("navigation_size", size.name).apply() }
     /** In dark mode, a black page instead of the palette's darkest tone (for OLED screens). */
     fun pureBlack(): Boolean = runCatching { preferences.getBoolean("pure_black", false) }.getOrDefault(false)
     fun setPureBlack(black: Boolean) { preferences.edit().putBoolean("pure_black", black).apply() }

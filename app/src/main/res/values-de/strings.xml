@@ -199,6 +199,57 @@
     <!-- Navigation -->
     <string name="nav_library">Mediathek</string>
     <string name="nav_albums">Alben</string>
+    <string name="nav_favorites">Favoriten</string>
+    <string name="photo_favorite">Favorit</string>
+    <string name="photo_favorite_add">Zu Favoriten hinzufügen</string>
+    <string name="photo_favorite_remove">Aus Favoriten entfernen</string>
+    <string name="photo_favorite_failed">Favoriten konnten nicht geändert werden.</string>
+    <string name="settings_favorites_android">Favoriten mit Android abgleichen</string>
+    <plurals name="settings_favorites_android_pending">
+        <item quantity="one">%d Änderung noch nicht in Android</item>
+        <item quantity="other">%d Änderungen noch nicht in Android</item>
+    </plurals>
+    <plurals name="settings_favorites_android_synced">
+        <item quantity="one">Dein Favorit ist in Android markiert</item>
+        <item quantity="other">Deine %d Favoriten sind in Android markiert</item>
+    </plurals>
+    <plurals name="favorites_synced_with_android">
+        <item quantity="one">%d Änderung mit Android abgeglichen</item>
+        <item quantity="other">%d Änderungen mit Android abgeglichen</item>
+    </plurals>
+    <string name="scan_sheet_intro">Gallery hält die Mediathek von selbst aktuell: Neue, verschobene und gelöschte Fotos und Videos fallen auf, und eine geänderte Datei wird neu gelesen.</string>
+    <string name="scan_sheet_what_title">Was ein Scan macht</string>
+    <string name="scan_sheet_what_body">Er liest alle Fotos und Videos neu, auch die Angaben in den Dateien (Datum, Ort, Kamera, Bewertung), und sucht erneut nach versteckten Medien, wenn die Seite „Versteckt“ an ist. Nützlich, wenn Angaben fehlen oder veraltet wirken.</string>
+    <string name="scan_sheet_time_title">Wie lange es dauert</string>
+    <string name="scan_sheet_time_body">Bei vielen Fotos kann es einige Minuten dauern. Du kannst Gallery währenddessen weiter nutzen; die Zeile in den Einstellungen zeigt den Fortschritt.</string>
+    <string name="scan_sheet_action">Jetzt scannen</string>
+    <string name="favorites_sync_intro">Deine Herzen speichert Gallery selbst. Android hat eine eigene Favoriten-Markierung, die andere Galerie-Apps anzeigen können. Der Abgleich gibt deine Herzen an diese Markierung weiter.</string>
+    <string name="favorites_sync_status_title">Was ein Abgleich jetzt ändert</string>
+    <string name="favorites_sync_none">Noch nichts: Tippe zuerst bei einem Foto oder Video auf das Herz.</string>
+    <string name="favorites_sync_other_apps_title">Markierungen anderer Apps</string>
+    <string name="favorites_sync_other_apps_body">Ein Foto, das eine andere App markiert hat, behält seine Markierung, auch ohne Herz in Gallery. Gallery entfernt nur Markierungen, die es selbst gesetzt hat.</string>
+    <string name="favorites_sync_when_title">Wann Android aktualisiert wird</string>
+    <string name="favorites_sync_when_body">Nur beim Abgleich: Herzen, die du später setzt oder entfernst, kommen beim nächsten Abgleich in Android an. Android fragt eventuell vorher nach, einmal fürs Hinzufügen und einmal fürs Entfernen.</string>
+    <string name="favorites_sync_action">Jetzt abgleichen</string>
+    <plurals name="favorites_sync_add">
+        <item quantity="one">%d Favorit bekommt die Markierung von Android.</item>
+        <item quantity="other">%d Favoriten bekommen die Markierung von Android.</item>
+    </plurals>
+    <plurals name="favorites_sync_remove">
+        <item quantity="one">%d Foto verliert die Markierung, die Gallery gesetzt hat, weil sein Herz weg ist.</item>
+        <item quantity="other">%d Fotos verlieren die Markierung, die Gallery gesetzt hat, weil ihr Herz weg ist.</item>
+    </plurals>
+    <plurals name="favorites_sync_done">
+        <item quantity="one">Nichts abzugleichen: Dein Favorit ist in Android markiert.</item>
+        <item quantity="other">Nichts abzugleichen: Deine %d Favoriten sind in Android markiert.</item>
+    </plurals>
+    <string name="photo_favorites_only">Favoriten</string>
+    <string name="photo_favorites_not">Keine Favoriten</string>
+    <string name="photo_favorites_empty_title">Noch keine Favoriten</string>
+    <string name="photo_favorites_empty_message">Tippe beim Foto oder Video auf das Herz oder wähle mehrere aus und tippe auf „Favorit“.</string>
+    <string name="grid_favorite">Favorit</string>
+    <string name="filter_any_favorite">Alle Fotos und Videos</string>
+    <string name="filter_category_favorites_hint">Fotos und Videos mit Herz</string>
     <string name="nav_places">Karte</string>
     <string name="nav_countries">Länder</string>
     <string name="nav_statistics">Statistik</string>
@@ -229,6 +280,11 @@
     <string name="stats_show_all">Alle zeigen (%1$s)</string>
     <string name="stats_show_fewer">Weniger zeigen</string>
     <string name="stats_open_photos">Diese Fotos zeigen</string>
+    <string name="stats_choose_sections">Bereiche auswählen</string>
+    <string name="stats_sections_hint">Der Überblick wird immer gezeigt. Deine Auswahl bleibt gespeichert.</string>
+    <string name="stats_sections_general">Allgemein</string>
+    <string name="stats_sections_photography">Fotografie</string>
+    <string name="stats_more_sections">Weitere Bereiche, etwa ISO und Blende</string>
     <string name="nav_settings">Einstellungen</string>
     <string name="nav_open_menu">Navigationsmenü öffnen</string>
     <string name="nav_close_library_menu">Mediathek-Menü schließen</string>
@@ -383,6 +439,21 @@
     <string name="settings_section_library">Mediathek &amp; Zugriff</string>
     <string name="settings_appearance">Darstellung</string>
     <string name="settings_start_page">Startseite</string>
+    <string name="settings_navigation">Navigationsleiste</string>
+    <string name="navigation_sheet_intro">Die Leiste unten in der Mediathek. Die Mediathek ist immer dabei: Ein zweites Tippen darauf öffnet Fotos, Videos und Ordner.</string>
+    <string name="navigation_pages">Seiten</string>
+    <string name="navigation_library_fixed">Immer in der Leiste</string>
+    <plurals name="navigation_full">
+        <item quantity="one">Bis zu %d Seite passt in die Leiste</item>
+        <item quantity="other">Bis zu %d Seiten passen in die Leiste</item>
+    </plurals>
+    <string name="navigation_needs_one">Mindestens eine Seite neben der Mediathek</string>
+    <string name="navigation_labels">Text unter den Symbolen</string>
+    <string name="navigation_labels_subtitle">Ohne Text ist die Leiste niedriger</string>
+    <string name="navigation_size">Größe</string>
+    <string name="navigation_size_small">Klein</string>
+    <string name="navigation_size_medium">Mittel</string>
+    <string name="navigation_size_large">Groß</string>
     <string name="settings_rotate_viewer_only">Nur beim Ansehen von Fotos drehen</string>
     <string name="settings_rotate_viewer_only_subtitle">Die Mediathek bleibt hochkant; Fotos und der Editor drehen sich mit dem Handy.</string>
     <string name="settings_folders_per_row">Ordner pro Reihe</string>
@@ -668,8 +739,8 @@
     <string name="search_back_to_library">Zurück zur Mediathek</string>
     <string name="search_text_label">Textsuche: %s</string>
     <string name="search_clear_text">Textsuche löschen</string>
-    <string name="search_favorites">Favoriten</string>
-    <string name="search_manage_favorites">Favoriten verwalten</string>
+    <string name="search_favorites">Gespeicherte Suchen</string>
+    <string name="search_manage_favorites">Gespeicherte Suchen verwalten</string>
     <string name="search_often_used">Häufig genutzt</string>
     <string name="search_show_results">Ergebnisse anzeigen</string>
     <string name="search_show_results_count">%s anzeigen</string>
@@ -678,17 +749,17 @@
     <string name="search_replace_message">%1$s verwendet einen anderen Wert für %2$s. Deine anderen Filter und dein Suchtext bleiben ausgewählt.</string>
     <string name="search_field_placeholder">Namen, Ordner suchen…</string>
     <string name="search_favorites_empty">Markiere einen Filter oder eine Auswahl mit einem Stern, um sie hier zu speichern.</string>
-    <string name="search_favorites_dialog_empty">Markiere einen Filter oder eine Auswahl mit einem Stern, um einen Favoriten anzulegen.</string>
+    <string name="search_favorites_dialog_empty">Markiere einen Filter oder eine Auswahl mit einem Stern, um eine Suche zu speichern.</string>
     <string name="quick_four_stars">4+ Sterne</string>
     <string name="quick_unrated">Unbewertet</string>
     <string name="quick_with_gps">Mit GPS</string>
     <string name="favorite_on_map">Auf der Karte</string>
-    <string name="favorite_add">Favorit %s hinzufügen</string>
-    <string name="favorite_edit">Favorit %s bearbeiten</string>
-    <string name="favorite_delete">Favorit %s löschen</string>
-    <string name="favorite_name">Name des Favoriten</string>
-    <string name="favorite_save_title">Favorit speichern</string>
-    <string name="favorite_edit_title">Favorit bearbeiten</string>
+    <string name="favorite_add">Gespeicherte Suche %s hinzufügen</string>
+    <string name="favorite_edit">Gespeicherte Suche %s bearbeiten</string>
+    <string name="favorite_delete">Gespeicherte Suche %s löschen</string>
+    <string name="favorite_name">Name der Suche</string>
+    <string name="favorite_save_title">Suche speichern</string>
+    <string name="favorite_edit_title">Gespeicherte Suche bearbeiten</string>
     <plurals name="filters_selected">
         <item quantity="one">%d ausgewählter Filter</item>
         <item quantity="other">%d ausgewählte Filter</item>
@@ -715,8 +786,8 @@
     <string name="filter_remove">Filter %s entfernen</string>
     <string name="filter_edit">Filter %s bearbeiten</string>
     <string name="filter_add">Filter %s hinzufügen</string>
-    <string name="filter_favorite_selected">Ausgewählte Filter als Favorit speichern</string>
-    <string name="filter_favorite_this">Diesen Filter als Favorit speichern</string>
+    <string name="filter_favorite_selected">Ausgewählte Filter als Suche speichern</string>
+    <string name="filter_favorite_this">Diesen Filter als Suche speichern</string>
     <string name="filter_close_editor">Filtereditor schließen</string>
     <string name="filter_selected">Ausgewählte Filter</string>
     <string name="filter_none_selected">Keine Filter ausgewählt</string>

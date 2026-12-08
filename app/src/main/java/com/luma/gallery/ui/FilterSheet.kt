@@ -55,6 +55,7 @@ internal sealed interface FilterTarget {
     data object Camera : FilterTarget
     data object Folder : FilterTarget
     data object Location : FilterTarget
+    data object Favorite : FilterTarget
 }
 
 private data class RuleDraft(val id: Long, val field: MetadataField, val op: CompareOp, val text: String) {
@@ -91,6 +92,7 @@ private fun selectedCriteria(query: PhotoQuery, photos: List<Photo>, resources: 
     query.rules.forEach { rule -> add(SelectedCriterion("rule-${rule.id}", ruleLabel(rule, resources), FilterTarget.Numeric(rule.field, rule.id), query.copy(rules = query.rules.filterNot { it.id == rule.id }))) }
     query.camera?.let { add(SelectedCriterion("camera", resources.getString(R.string.filter_camera_chip, it), FilterTarget.Camera, query.copy(camera = null))) }
     query.hasLocation?.let { add(SelectedCriterion("location", resources.getString(if (it) R.string.quick_with_gps else R.string.filter_without_gps), FilterTarget.Location, query.copy(hasLocation = null))) }
+    query.favorite?.let { add(SelectedCriterion("favorite", resources.getString(if (it) R.string.photo_favorites_only else R.string.photo_favorites_not), FilterTarget.Favorite, query.copy(favorite = null))) }
     query.folderKey?.let { key ->
         val label = photos.firstOrNull { it.folderKey == key }?.folder ?: key.substringAfter(':').trimEnd('/').substringAfterLast('/')
         add(SelectedCriterion("folder", resources.getString(R.string.filter_folder_chip, label), FilterTarget.Folder, query.copy(folderKey = null)))
@@ -159,6 +161,7 @@ internal fun MetadataFilterCatalog(query: PhotoQuery, photos: List<Photo>, onQue
     var editor by remember { mutableStateOf<FilterTarget?>(null) }
     val resources = LocalResources.current
     val categories = remember { listOf(
+        FilterCategory("favorites", R.string.nav_favorites, Icons.Outlined.FavoriteBorder, R.string.filter_category_favorites_hint, listOf(FilterTarget.Favorite)),
         FilterCategory("rating", R.string.field_rating, Icons.Outlined.StarOutline, R.string.filter_category_rating_hint, listOf(FilterTarget.Numeric(MetadataField.RATING))),
         FilterCategory("date", R.string.filter_date, Icons.Outlined.CalendarMonth, R.string.filter_category_date_hint, listOf(FilterTarget.Numeric(MetadataField.DATE_TAKEN))),
         FilterCategory("camera", R.string.filter_category_camera, Icons.Outlined.CameraAlt, R.string.filter_category_camera_hint, listOf(FilterTarget.Camera, FilterTarget.Numeric(MetadataField.ISO), FilterTarget.Numeric(MetadataField.APERTURE), FilterTarget.Numeric(MetadataField.FOCAL_LENGTH))),
@@ -191,6 +194,7 @@ internal fun MetadataFilterCatalog(query: PhotoQuery, photos: List<Photo>, onQue
                                     FilterTarget.Camera -> query.camera
                                     FilterTarget.Folder -> query.folderKey?.let { key -> photos.firstOrNull { it.folderKey == key }?.folder ?: key }
                                     FilterTarget.Location -> query.hasLocation?.let { resources.getString(if (it) R.string.quick_with_gps else R.string.filter_without_gps) }
+                                    FilterTarget.Favorite -> query.favorite?.let { resources.getString(if (it) R.string.photo_favorites_only else R.string.photo_favorites_not) }
                                 }
                                 Row(Modifier.fillMaxWidth().testTag("filter-field-${targetId(target)}").clickable { editor = target }.heightIn(min = 60.dp).padding(start = 49.dp, end = 15.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -218,18 +222,20 @@ internal fun MetadataCriterionDialog(target: FilterTarget, query: PhotoQuery, ph
     val original = numeric?.ruleId?.let { id -> query.rules.firstOrNull { it.id == id } }
     var replacingId by remember(target) { mutableStateOf(original?.id) }
     var draft by remember(target) { mutableStateOf(original?.toDraft() ?: RuleDraft(nextRuleId(query), numeric?.field ?: MetadataField.RATING, CompareOp.GREATER_OR_EQUAL, defaultValue(numeric?.field ?: MetadataField.RATING))) }
-    var selected by remember(target) { mutableStateOf(when (target) { FilterTarget.Camera -> query.camera; FilterTarget.Folder -> query.folderKey; FilterTarget.Location -> query.hasLocation?.toString(); is FilterTarget.Numeric -> null }) }
+    var selected by remember(target) { mutableStateOf(when (target) { FilterTarget.Camera -> query.camera; FilterTarget.Folder -> query.folderKey; FilterTarget.Location -> query.hasLocation?.toString(); FilterTarget.Favorite -> query.favorite?.toString(); is FilterTarget.Numeric -> null }) }
     var choiceSearch by remember(target) { mutableStateOf("") }
     val single = if (numeric != null) draft.rule()?.let { PhotoQuery(rules = listOf(it)) } else when (target) {
         FilterTarget.Camera -> selected?.let { PhotoQuery(camera = it) }
         FilterTarget.Folder -> selected?.let { PhotoQuery(folderKey = it) }
         FilterTarget.Location -> selected?.let { PhotoQuery(hasLocation = it.toBooleanStrict()) }
+        FilterTarget.Favorite -> selected?.let { PhotoQuery(favorite = it.toBooleanStrict()) }
         else -> null
     }
     val candidate = if (numeric != null) draft.rule()?.let { rule -> query.copy(rules = if (replacingId == null) query.rules + rule else query.rules.map { if (it.id == replacingId) rule else it }) } else when (target) {
         FilterTarget.Camera -> query.copy(camera = selected)
         FilterTarget.Folder -> query.copy(folderKey = selected)
         FilterTarget.Location -> query.copy(hasLocation = selected?.toBooleanStrict())
+        FilterTarget.Favorite -> query.copy(favorite = selected?.toBooleanStrict())
         else -> null
     }
     val matching by produceState<Int?>(null, candidate, photos) {
@@ -241,6 +247,7 @@ internal fun MetadataCriterionDialog(target: FilterTarget, query: PhotoQuery, ph
         FilterTarget.Camera -> query.camera != null
         FilterTarget.Folder -> query.folderKey != null
         FilterTarget.Location -> query.hasLocation != null
+        FilterTarget.Favorite -> query.favorite != null
     }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * .9f).dp
     val resources = LocalResources.current
@@ -289,11 +296,12 @@ internal fun MetadataCriterionDialog(target: FilterTarget, query: PhotoQuery, ph
                                 FilterTarget.Camera -> photos.map { it.camera }.filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER).map { it to it }
                                 FilterTarget.Folder -> photos.filter { it.folderKey.isNotBlank() }.distinctBy { it.folderKey }.sortedBy { it.folder.lowercase(Locale.ROOT) }.map { it.folderKey to it.folder }
                                 FilterTarget.Location -> listOf("true" to resources.getString(R.string.quick_with_gps), "false" to resources.getString(R.string.filter_without_gps))
+                                FilterTarget.Favorite -> listOf("true" to resources.getString(R.string.photo_favorites_only), "false" to resources.getString(R.string.photo_favorites_not))
                                 else -> emptyList()
                             } }
-                            if (target != FilterTarget.Location) OutlinedTextField(choiceSearch, { choiceSearch = it }, Modifier.fillMaxWidth().testTag("filter-choice-search"), label = { Text(stringResource(if (target == FilterTarget.Camera) R.string.filter_search_cameras else R.string.filter_search_folders)) }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+                            if (target != FilterTarget.Location && target != FilterTarget.Favorite) OutlinedTextField(choiceSearch, { choiceSearch = it }, Modifier.fillMaxWidth().testTag("filter-choice-search"), label = { Text(stringResource(if (target == FilterTarget.Camera) R.string.filter_search_cameras else R.string.filter_search_folders)) }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
                             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                CriterionChoiceRow(stringResource(when (target) { FilterTarget.Camera -> R.string.filter_all_cameras; FilterTarget.Folder -> R.string.filter_all_folders; else -> R.string.filter_any_location }), selected == null, { selected = null })
+                                CriterionChoiceRow(stringResource(when (target) { FilterTarget.Camera -> R.string.filter_all_cameras; FilterTarget.Folder -> R.string.filter_all_folders; FilterTarget.Favorite -> R.string.filter_any_favorite; else -> R.string.filter_any_location }), selected == null, { selected = null })
                                 val displayed = choices.filter { it.second.contains(choiceSearch, ignoreCase = true) }
                                 displayed.forEach { (key, label) -> CriterionChoiceRow(label, selected == key, { selected = key }) }
                                 if (displayed.isEmpty()) Text(stringResource(if (choices.isNotEmpty()) R.string.filter_no_matching else if (target == FilterTarget.Camera) R.string.filter_no_cameras else R.string.filter_no_folders), Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -390,9 +398,9 @@ fun MetadataFilterSheet(query: PhotoQuery, photos: List<Photo>, onApply: (PhotoQ
     }
 }
 
-private fun targetId(target: FilterTarget): String = when (target) { is FilterTarget.Numeric -> target.field.name; FilterTarget.Camera -> "CAMERA"; FilterTarget.Folder -> "FOLDER"; FilterTarget.Location -> "LOCATION" }
+private fun targetId(target: FilterTarget): String = when (target) { is FilterTarget.Numeric -> target.field.name; FilterTarget.Camera -> "CAMERA"; FilterTarget.Folder -> "FOLDER"; FilterTarget.Location -> "LOCATION"; FilterTarget.Favorite -> "FAVORITE" }
 private fun targetLabel(target: FilterTarget, resources: Resources): String = resources.getString(when (target) {
-    is FilterTarget.Numeric -> target.field.labelRes; FilterTarget.Camera -> R.string.meta_camera; FilterTarget.Folder -> R.string.meta_folder; FilterTarget.Location -> R.string.section_location
+    is FilterTarget.Numeric -> target.field.labelRes; FilterTarget.Camera -> R.string.meta_camera; FilterTarget.Folder -> R.string.meta_folder; FilterTarget.Location -> R.string.section_location; FilterTarget.Favorite -> R.string.nav_favorites
 })
 private fun nextRuleId(query: PhotoQuery): Long = (query.rules.maxOfOrNull { it.id } ?: 0L) + 1L
 private fun ruleLabel(rule: FilterRule, resources: Resources): String = PhotoQuery(rules = listOf(rule)).filterDescription(resources)

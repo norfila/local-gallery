@@ -2,6 +2,9 @@
 
 package com.luma.gallery.ui
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import com.luma.gallery.data.PhotoFavorites
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.foundation.BorderStroke
@@ -48,6 +51,8 @@ import com.luma.gallery.data.AppLanguage
 import com.luma.gallery.data.MediaManagement
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.platform.LocalUriHandler
+import com.luma.gallery.data.NavigationItem
+import com.luma.gallery.data.NavigationSize
 import com.luma.gallery.data.StartPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -110,6 +115,8 @@ internal fun GallerySettingsPage(
                             SettingsRowDivider()
                             CompactSettingsDropdown(stringResource(R.string.settings_start_page), Icons.Outlined.Home, model.startPage,
                                 StartPage.entries.map { it to stringResource(it.labelRes) }, "start-page-dropdown", model::changeStartPage)
+                            SettingsRowDivider()
+                            NavigationBarSettings(model)
                             // Tablets always turn freely; the choice only matters on phones.
                             if (LocalConfiguration.current.smallestScreenWidthDp < 600) {
                                 SettingsRowDivider()
@@ -124,10 +131,11 @@ internal fun GallerySettingsPage(
                                 model::changePureBlack)
                         }
                         SettingsSection(stringResource(R.string.settings_section_library)) {
-                            SettingsPageAction(stringResource(R.string.settings_scan), Icons.Outlined.DocumentScanner,
-                                subtitle = if (model.indexing) stringResource(R.string.reading_metadata, model.loaded, model.photos.size)
-                                    else stringResource(R.string.settings_scan_subtitle),
-                                enabled = !model.indexing, loading = model.indexing, onClick = onScan)
+                            ScanLibrarySettings(model, onScan)
+                            if (PhotoFavorites.androidMarkSupported) {
+                                SettingsRowDivider()
+                                FavoritesAndroidSyncSettings(model, snackbar)
+                            }
                             SettingsRowDivider()
                             HiddenMediaSettings(model, allFilesAccess)
                             SettingsRowDivider()
@@ -159,6 +167,80 @@ internal fun GallerySettingsPage(
             SettingsInfoSheet(section, model.photos.size, fullAccess, photoAccess, location,
                 onDismiss = { info = null }, onPhotos = { info = null; onPhotos() }, onLocation = { info = null; onLocation() })
         }
+    }
+}
+
+/**
+ * Like every row with an arrow, this one opens something: a sheet that says what a scan does, whose button starts
+ * it. The row then shows the progress.
+ */
+@Composable
+private fun ScanLibrarySettings(model: GalleryViewModel, onScan: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SettingsPageAction(stringResource(R.string.settings_scan), Icons.Outlined.DocumentScanner,
+        subtitle = if (model.indexing) stringResource(R.string.reading_metadata, model.loaded, model.photos.size)
+            else stringResource(R.string.settings_scan_subtitle),
+        enabled = !model.indexing, loading = model.indexing, tag = "settings-scan", onClick = { open = true })
+    if (open) SettingsSheet(stringResource(R.string.settings_scan), onDismiss = { open = false }, tag = "settings-scan-sheet") {
+        Text(stringResource(R.string.scan_sheet_intro), style = MaterialTheme.typography.bodyMedium)
+        SettingsInfoText(stringResource(R.string.scan_sheet_what_title), stringResource(R.string.scan_sheet_what_body))
+        SettingsInfoText(stringResource(R.string.scan_sheet_time_title), stringResource(R.string.scan_sheet_time_body))
+        Button(onClick = { open = false; onScan() }, modifier = Modifier.align(Alignment.End).testTag("settings-scan-now")) {
+            Text(stringResource(R.string.scan_sheet_action))
+        }
+    }
+}
+
+/**
+ * Hearts stay in Gallery; this row syncs them to Android's own favorite mark, so other gallery apps that read it
+ * see them too: new hearts get the mark, and marks Gallery added lose it when their heart is gone (see
+ * PhotoFavorites). The row opens a sheet that explains this and shows what a sync would change; its button starts
+ * the sync, and the row then shows the progress.
+ */
+@Composable
+private fun FavoritesAndroidSyncSettings(model: GalleryViewModel, snackbar: SnackbarHostState) {
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val sync = remember(model.photos, model.markedInAndroid) { model.androidFavoriteSync() }
+    var syncing by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val syncWithAndroid = rememberSyncFavoritesWithAndroid(
+        onSystemScreen = model::returningFromSystemScreen,
+        onApplied = model::recordAndroidMarks,
+        onDone = { count ->
+            syncing = false
+            scope.launch { snackbar.showSnackbar(resources.getQuantityString(R.plurals.favorites_synced_with_android, count, count)) }
+        },
+        onStopped = { syncing = false },
+    )
+    SettingsPageAction(stringResource(R.string.settings_favorites_android), Icons.Outlined.FavoriteBorder,
+        subtitle = when {
+            sync.changes > 0 -> pluralStringResource(R.plurals.settings_favorites_android_pending, sync.changes, sync.changes)
+            sync.favorites > 0 -> pluralStringResource(R.plurals.settings_favorites_android_synced, sync.favorites, sync.favorites)
+            else -> stringResource(R.string.photo_favorites_empty_title)
+        },
+        enabled = !syncing, loading = syncing, tag = "settings-favorites-android", onClick = { open = true })
+    if (open) SettingsSheet(stringResource(R.string.settings_favorites_android), onDismiss = { open = false }, tag = "settings-favorites-sheet") {
+        Text(stringResource(R.string.favorites_sync_intro), style = MaterialTheme.typography.bodyMedium)
+        SettingsInfoText(stringResource(R.string.favorites_sync_status_title), when {
+            sync.changes > 0 -> listOfNotNull(
+                sync.add.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.favorites_sync_add, it, it) },
+                sync.remove.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.favorites_sync_remove, it, it) },
+            ).joinToString("\n")
+            sync.favorites > 0 -> pluralStringResource(R.plurals.favorites_sync_done, sync.favorites, sync.favorites)
+            else -> stringResource(R.string.favorites_sync_none)
+        })
+        SettingsInfoText(stringResource(R.string.favorites_sync_other_apps_title), stringResource(R.string.favorites_sync_other_apps_body))
+        SettingsInfoText(stringResource(R.string.favorites_sync_when_title), stringResource(R.string.favorites_sync_when_body))
+        if (sync.changes > 0) Button(
+            onClick = {
+                open = false
+                syncing = true
+                model.recordAndroidMarks(sync.forget, marked = null)
+                syncWithAndroid(sync)
+            },
+            modifier = Modifier.align(Alignment.End).testTag("settings-favorites-sync-now"),
+        ) { Text(stringResource(R.string.favorites_sync_action)) }
     }
 }
 
@@ -425,35 +507,86 @@ private fun SettingsInfoSheet(
     onPhotos: () -> Unit,
     onLocation: () -> Unit,
 ) {
+    SettingsSheet(stringResource(info.titleRes), onDismiss) {
+        if (info == SettingsInfo.ABOUT) {
+            Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, itemCount), style = MaterialTheme.typography.bodyMedium)
+            SettingsInfoText(stringResource(R.string.about_open_source_title), stringResource(R.string.about_open_source_body))
+            SettingsInfoText(stringResource(R.string.about_ratings_title), stringResource(R.string.about_ratings_body))
+            SettingsInfoText(stringResource(R.string.about_gestures_title), stringResource(R.string.about_gestures_body))
+            SettingsInfoText(stringResource(R.string.about_viewer_title), stringResource(R.string.about_viewer_body))
+            SettingsInfoText(stringResource(R.string.about_maps_title), stringResource(R.string.about_maps_body))
+            SettingsInfoText(stringResource(R.string.map_privacy_title), stringResource(R.string.map_privacy_body))
+        } else {
+            Text(stringResource(if (fullAccess) R.string.media_info_full else if (photoAccess) R.string.media_info_limited else R.string.media_info_none),
+                style = MaterialTheme.typography.bodyMedium)
+            if (!fullAccess) Button(onClick = onPhotos, modifier = Modifier.align(Alignment.End)) {
+                Text(stringResource(if (photoAccess) R.string.media_allow_more else R.string.media_allow))
+            }
+            if (photoAccess) {
+                SettingsInfoText(stringResource(R.string.media_locations_title),
+                    stringResource(if (location) R.string.gps_info_allowed else R.string.gps_info_missing))
+                if (!location) Button(onClick = onLocation, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.gps_allow)) }
+            }
+        }
+    }
+}
+
+/**
+ * The floating bar at the bottom: which pages it holds (Library always first, up to five), labels under the icons
+ * and its size. The sheet shows the bar as it will look.
+ */
+@Composable
+private fun NavigationBarSettings(model: GalleryViewModel) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val names = model.navigationItems.map { stringResource(it.labelRes) }
+    SettingsPageAction(stringResource(R.string.settings_navigation), Icons.Outlined.CallToAction, subtitle = names.joinToString(", "),
+        tag = "settings-navigation", onClick = { open = true })
+    if (open) SettingsSheet(stringResource(R.string.settings_navigation), onDismiss = { open = false }, tag = "settings-navigation-sheet") {
+        Text(stringResource(R.string.navigation_sheet_intro), style = MaterialTheme.typography.bodyMedium)
+        var previewIndex by remember { mutableIntStateOf(0) }
+        NavigationPill(model.navigationItems, previewIndex.coerceAtMost(model.navigationItems.lastIndex), { previewIndex = it },
+            model.navigationLabels, model.navigationSize, Modifier.padding(end = 8.dp), libraryMenuAvailable = true, tag = "navigation-preview")
+        Column(Modifier.padding(end = 8.dp)) {
+            SettingsSection(stringResource(R.string.navigation_pages)) {
+                val others = model.navigationItems.size - 1
+                NavigationItem.entries.forEachIndexed { index, item ->
+                    if (index > 0) SettingsRowDivider()
+                    val shown = item in model.navigationItems
+                    val subtitle = when {
+                        item == NavigationItem.LIBRARY -> stringResource(R.string.navigation_library_fixed)
+                        !shown && model.navigationItems.size >= NavigationItem.MAX -> pluralStringResource(R.plurals.navigation_full, NavigationItem.MAX, NavigationItem.MAX)
+                        shown && others <= 1 -> stringResource(R.string.navigation_needs_one)
+                        else -> null
+                    }
+                    SwitchRow(stringResource(item.labelRes), item.icon, shown, "navigation-item-${item.name.lowercase()}",
+                        { model.showNavigationItem(item, it) }, subtitle = subtitle,
+                        enabled = item != NavigationItem.LIBRARY && (if (shown) others > 1 else model.navigationItems.size < NavigationItem.MAX))
+                }
+            }
+            SettingsSection(stringResource(R.string.settings_appearance)) {
+                SwitchRow(stringResource(R.string.navigation_labels), Icons.Outlined.TextFields, model.navigationLabels, "navigation-labels",
+                    model::changeNavigationLabels, subtitle = stringResource(R.string.navigation_labels_subtitle))
+                SettingsRowDivider()
+                CompactSettingsDropdown(stringResource(R.string.navigation_size), Icons.Outlined.Height, model.navigationSize,
+                    NavigationSize.entries.map { it to stringResource(it.labelRes) }, "navigation-size", model::changeNavigationSize)
+            }
+        }
+    }
+}
+
+/** The bottom sheet a Settings row opens: its title and a close button above [content]. */
+@Composable
+private fun SettingsSheet(title: String, onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
         containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val title = stringResource(info.titleRes)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.settings_close_info, title)) }
             }
-            if (info == SettingsInfo.ABOUT) {
-                Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, itemCount), style = MaterialTheme.typography.bodyMedium)
-                SettingsInfoText(stringResource(R.string.about_open_source_title), stringResource(R.string.about_open_source_body))
-                SettingsInfoText(stringResource(R.string.about_ratings_title), stringResource(R.string.about_ratings_body))
-                SettingsInfoText(stringResource(R.string.about_gestures_title), stringResource(R.string.about_gestures_body))
-                SettingsInfoText(stringResource(R.string.about_viewer_title), stringResource(R.string.about_viewer_body))
-                SettingsInfoText(stringResource(R.string.about_maps_title), stringResource(R.string.about_maps_body))
-                SettingsInfoText(stringResource(R.string.map_privacy_title), stringResource(R.string.map_privacy_body))
-            } else {
-                Text(stringResource(if (fullAccess) R.string.media_info_full else if (photoAccess) R.string.media_info_limited else R.string.media_info_none),
-                    style = MaterialTheme.typography.bodyMedium)
-                if (!fullAccess) Button(onClick = onPhotos, modifier = Modifier.align(Alignment.End)) {
-                    Text(stringResource(if (photoAccess) R.string.media_allow_more else R.string.media_allow))
-                }
-                if (photoAccess) {
-                    SettingsInfoText(stringResource(R.string.media_locations_title),
-                        stringResource(if (location) R.string.gps_info_allowed else R.string.gps_info_missing))
-                    if (!location) Button(onClick = onLocation, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.gps_allow)) }
-                }
-            }
+            content()
         }
     }
 }

@@ -24,7 +24,8 @@ import com.luma.gallery.data.*
 internal fun PhotoQuery.activeFilterCount(): Int = rules.size +
     (if (hasLocation != null) 1 else 0) +
     (if (camera != null) 1 else 0) +
-    (if (folderKey != null) 1 else 0)
+    (if (folderKey != null) 1 else 0) +
+    (if (favorite != null) 1 else 0)
 
 private data class ActiveFilterCriterion(val key: String, val label: String, val without: PhotoQuery)
 
@@ -39,6 +40,9 @@ internal fun ActiveFilterChips(query: PhotoQuery, onQuery: (PhotoQuery) -> Unit,
             }
             query.hasLocation?.let {
                 add(ActiveFilterCriterion("location", resources.getString(if (it) R.string.quick_with_gps else R.string.filter_without_gps), query.copy(hasLocation = null)))
+            }
+            query.favorite?.let {
+                add(ActiveFilterCriterion("favorite", resources.getString(if (it) R.string.photo_favorites_only else R.string.photo_favorites_not), query.copy(favorite = null)))
             }
             query.camera?.let {
                 add(ActiveFilterCriterion("camera", resources.getString(R.string.filter_camera_chip, it), query.copy(camera = null)))

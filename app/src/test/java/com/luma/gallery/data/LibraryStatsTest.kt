@@ -28,25 +28,26 @@ class LibraryStatsTest {
         height: Int = 3000,
         duration: Long = 0,
         scanned: Boolean = true,
+        favorite: Boolean = false,
     ): Photo {
         val id = nextId++
         return Photo(
             id = id, uri = "content://media/$id", name = "IMG_$id.jpg", folder = folder, folderKey = folderKey,
             dateTaken = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(), width = width, height = height, size = size,
             mimeType = mime, rating = rating, camera = camera, lens = lens, iso = iso, aperture = aperture, focalLength = focal,
-            latitude = gps?.first, longitude = gps?.second, metadataLoaded = scanned, durationMillis = duration,
+            latitude = gps?.first, longitude = gps?.second, metadataLoaded = scanned, durationMillis = duration, favorite = favorite,
         )
     }
 
     private val library = listOf(
-        item(date = LocalDate.of(2023, 12, 31), rating = 5, gps = 47.27 to 11.40, iso = 64),
+        item(date = LocalDate.of(2023, 12, 31), rating = 5, gps = 47.27 to 11.40, iso = 64, favorite = true),
         item(date = LocalDate.of(2024, 1, 1), rating = 5, gps = 52.52 to 13.40, camera = "pixel 10", iso = 800),
         item(date = LocalDate.of(2024, 1, 31), rating = 2, gps = 0.0 to -30.0, iso = 3200, aperture = 2.2),
         item(date = LocalDate.of(2024, 2, 1), camera = "Canon EOS R6", lens = "RF 35mm F1.8", iso = 12_800, aperture = 1.8, focal = 35.0,
             folderKey = "external:DCIM/Travel/", folder = "Travel", size = 20_000_000, mime = "image/x-canon-cr3", width = 6000, height = 4000),
         item(date = LocalDate.of(2024, 7, 4), camera = "", iso = null, aperture = null, focal = null, mime = "video/mp4",
             size = 90_000_000, width = 1920, height = 1080, duration = 61_000),
-        item(date = LocalDate.of(2025, 3, 3), camera = "", iso = null, aperture = null, focal = null, scanned = false),
+        item(date = LocalDate.of(2025, 3, 3), camera = "", iso = null, aperture = null, focal = null, scanned = false, favorite = true),
     )
 
     private fun stats(photos: List<Photo> = library) = libraryStats(photos, { latitude, _ ->
@@ -89,6 +90,7 @@ class LibraryStatsTest {
             stats.years.forEach { year -> add(year.count to year.filter); year.months.forEach { add(it.count to it.filter) } }
             add(stats.withLocation.count to stats.withLocation.filter!!)
             add(stats.withoutLocation.count to stats.withoutLocation.filter!!)
+            add(stats.favorites.count to stats.favorites.filter!!)
             (stats.cameras + stats.ratings + stats.iso + stats.apertures + stats.focalLengths + stats.resolutions + stats.folders)
                 .forEach { add(it.count to it.filter!!) }
         }
@@ -109,6 +111,12 @@ class LibraryStatsTest {
         assertEquals(listOf("5" to 2, "2" to 1, "0" to 2), stats.ratings.map { it.name to it.count })
         assertEquals(3, stats.withLocation.count)
         assertEquals(2, stats.withoutLocation.count)
+    }
+
+    @Test fun favoritesCountBeforeDetailsAreRead() {
+        // Hearts come with the library itself, so the unread item counts too.
+        assertEquals(2, stats().favorites.count)
+        assertEquals(2, stats().favorites.filter!!.apply(library).size)
     }
 
     @Test fun countriesCountMatchedCoordinatesOnly() {

@@ -171,9 +171,10 @@ internal fun ColumnChoiceRow(label: String, columns: Int, tag: String, onColumns
 }
 
 @Composable
-internal fun SwitchRow(label: String, icon: ImageVector, checked: Boolean, tag: String, onChange: (Boolean) -> Unit, subtitle: String? = null) {
+internal fun SwitchRow(label: String, icon: ImageVector, checked: Boolean, tag: String, onChange: (Boolean) -> Unit, subtitle: String? = null,
+                       enabled: Boolean = true) {
     Row(
-        Modifier.fillMaxWidth().testTag(tag).toggleable(checked, role = Role.Switch, onValueChange = onChange)
+        Modifier.fillMaxWidth().testTag(tag).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
@@ -182,7 +183,7 @@ internal fun SwitchRow(label: String, icon: ImageVector, checked: Boolean, tag: 
             Text(label, style = MaterialTheme.typography.bodyMedium)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        Switch(checked, onCheckedChange = null, modifier = Modifier.size(width = 52.dp, height = 32.dp),
+        Switch(checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.size(width = 52.dp, height = 32.dp),
             colors = SwitchDefaults.colors(
                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .48f),

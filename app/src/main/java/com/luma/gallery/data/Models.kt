@@ -28,6 +28,10 @@ data class Photo(
     val durationMillis: Long = 0,
     /** In a .nomedia or dot folder (or a dot file); such items appear only on the Hidden page. */
     val hidden: Boolean = false,
+    /** Marked with a heart; see [PhotoFavorites] for where the mark is kept. */
+    val favorite: Boolean = false,
+    /** Android's own favorite mark (Android 11+), as read from Android's media list; only used to sync hearts to it. */
+    val androidFavorite: Boolean = false,
 ) {
     val isVideo: Boolean get() = mimeType.startsWith("video/", ignoreCase = true)
     val hasLocation: Boolean get() = latitude != null && longitude != null

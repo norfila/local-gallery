@@ -9,7 +9,7 @@ import java.io.Closeable
 import java.util.Locale
 import com.luma.gallery.R
 
-/** Stores references and local rating overrides. It never writes to or relocates a photo. */
+/** Stores albums, Gallery's own favorites and local rating overrides. It never writes to or relocates a photo. */
 class LibraryStore(context: Context) : Closeable {
     private val helper = LibraryDatabase(context.applicationContext)
 
@@ -113,7 +113,34 @@ class LibraryStore(context: Context) : Closeable {
         }
     }
 
+    /** Gallery's favorites (hearts), by the photo's URI (see PhotoFavorites). */
+    fun favorites(): Set<String> = uris("favorites")
+
+    fun setFavorites(uris: Set<String>, favorite: Boolean) = setUris("favorites", uris, favorite)
+
+    /**
+     * Photos Gallery itself gave Android's own favorite mark (Settings), by their URI in Android's media list. Only
+     * these may lose the mark again when their heart is gone (see PhotoFavorites).
+     */
+    fun markedInAndroid(): Set<String> = uris("android_favorites")
+
+    fun setMarkedInAndroid(uris: Set<String>, marked: Boolean) = setUris("android_favorites", uris, marked)
+
     override fun close() = helper.close()
+
+    private fun uris(table: String): Set<String> = helper.readableDatabase.query(table, arrayOf("uri"), null, null, null, null, null).use { cursor ->
+        buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+    }
+
+    private fun setUris(table: String, uris: Set<String>, present: Boolean) {
+        require(uris.all { it.isNotBlank() }) { "A photo reference is required." }
+        helper.writableDatabase.transaction { db ->
+            uris.forEach { uri ->
+                if (present) db.insertWithOnConflict(table, null, ContentValues().apply { put("uri", uri) }, SQLiteDatabase.CONFLICT_IGNORE)
+                else db.delete(table, "uri = ?", arrayOf(uri))
+            }
+        }
+    }
 
     private fun addLinks(table: String, column: String, albumId: Long, links: Set<String>) {
         require(links.all { it.isNotBlank() }) { "Empty photo or folder references are not allowed." }
@@ -165,7 +192,7 @@ private inline fun <T> SQLiteDatabase.transaction(block: (SQLiteDatabase) -> T):
     }
 }
 
-private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "luma_library.db", null, 2) {
+private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "luma_library.db", null, 4) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -180,10 +207,19 @@ private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "lum
         db.execSQL("CREATE TABLE album_photos (album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, uri TEXT NOT NULL, PRIMARY KEY (album_id, uri))")
         db.execSQL("CREATE TABLE album_folders (album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, folder_key TEXT NOT NULL, PRIMARY KEY (album_id, folder_key))")
         db.execSQL("CREATE TABLE ratings (uri TEXT PRIMARY KEY NOT NULL, rating INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 5))")
+        db.execSQL(CREATE_FAVORITES)
+        db.execSQL(CREATE_MARKED_IN_ANDROID)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Additive migration preserves every album, link, rating, and stable album ID.
         if (oldVersion < 2) db.execSQL("ALTER TABLE albums ADD COLUMN cover_uri TEXT")
+        if (oldVersion < 3) db.execSQL(CREATE_FAVORITES)
+        if (oldVersion < 4) db.execSQL(CREATE_MARKED_IN_ANDROID)
+    }
+
+    private companion object {
+        const val CREATE_FAVORITES = "CREATE TABLE IF NOT EXISTS favorites (uri TEXT PRIMARY KEY NOT NULL)"
+        const val CREATE_MARKED_IN_ANDROID = "CREATE TABLE IF NOT EXISTS android_favorites (uri TEXT PRIMARY KEY NOT NULL)"
     }
 }

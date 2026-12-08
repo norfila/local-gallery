@@ -151,9 +151,53 @@ class LibraryStoreTest {
         store.setAlbumCover(42, "content://photos/7")
         assertEquals("content://photos/7", store.albums().single().coverUri)
         assertTrue(store.createAlbum("New album").id > 42)
+        // Version 3 adds Gallery's own favorites, empty after the upgrade.
+        assertEquals(emptySet<String>(), store.favorites())
+        store.setFavorites(setOf("content://photos/7"), true)
+        assertEquals(setOf("content://photos/7"), store.favorites())
+        // Version 4 adds the marks Gallery gave in Android, empty after the upgrade.
+        assertEquals(emptySet<String>(), store.markedInAndroid())
         SQLiteDatabase.openDatabase(context.getDatabasePath("luma_library.db").path, null, SQLiteDatabase.OPEN_READONLY).use {
-            assertEquals(2, it.version)
+            assertEquals(4, it.version)
         }
+    }
+
+    @Test fun upgradingVersionThreeKeepsFavoritesAndAddsTheAndroidMarks() {
+        store.setFavorites(setOf("content://photos/7"), true)
+        store.close()
+        SQLiteDatabase.openDatabase(context.getDatabasePath("luma_library.db").path, null, SQLiteDatabase.OPEN_READWRITE).use { database ->
+            database.execSQL("DROP TABLE android_favorites")
+            database.version = 3
+        }
+        store = LibraryStore(context)
+        assertEquals(setOf("content://photos/7"), store.favorites())
+        store.setMarkedInAndroid(setOf("content://photos/7"), true)
+        assertEquals(setOf("content://photos/7"), store.markedInAndroid())
+    }
+
+    @Test fun androidMarksAreKeptApartFromHearts() {
+        store.setMarkedInAndroid(setOf("content://photos/1", "content://photos/2"), true)
+        store.setFavorites(setOf("content://photos/3"), true)
+        store.close()
+        store = LibraryStore(context)
+        assertEquals(setOf("content://photos/1", "content://photos/2"), store.markedInAndroid())
+        // Removing a heart leaves the record of Gallery's mark; only the sync takes the mark (and the record) away.
+        store.setFavorites(setOf("content://photos/1"), false)
+        assertEquals(setOf("content://photos/1", "content://photos/2"), store.markedInAndroid())
+        store.setMarkedInAndroid(setOf("content://photos/1"), false)
+        assertEquals(setOf("content://photos/2"), store.markedInAndroid())
+        assertEquals(setOf("content://photos/3"), store.favorites())
+    }
+
+    @Test fun favoritesSurviveReopeningAndRemovingOneKeepsTheOthers() {
+        store.setFavorites(setOf("file:///storage/emulated/0/.hidden/a.jpg", "content://photos/2"), true)
+        store.setFavorites(setOf("content://photos/2"), true)
+        store.close()
+        store = LibraryStore(context)
+        assertEquals(setOf("file:///storage/emulated/0/.hidden/a.jpg", "content://photos/2"), store.favorites())
+        store.setFavorites(setOf("content://photos/2", "content://photos/missing"), false)
+        assertEquals(setOf("file:///storage/emulated/0/.hidden/a.jpg"), store.favorites())
+        assertThrows(IllegalArgumentException::class.java) { store.setFavorites(setOf(" "), true) }
     }
 }
 

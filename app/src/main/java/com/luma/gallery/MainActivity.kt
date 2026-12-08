@@ -127,7 +127,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         permissionVersion++
-        model.refresh()
+        model.onAppResumed()
     }
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
     private fun canReadPhotos(): Boolean = when {

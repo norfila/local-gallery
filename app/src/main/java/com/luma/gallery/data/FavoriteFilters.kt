@@ -11,11 +11,11 @@ data class FavoriteFilter(val id: Long, val name: String, val query: PhotoQuery)
 
 /** Favorites remember metadata criteria; the current search text stays independent. */
 fun PhotoQuery.filterKey(): String = buildString {
-    append(hasLocation); append('|'); append(camera); append('|'); append(folderKey)
+    append(hasLocation); append('|'); append(camera); append('|'); append(folderKey); append('|'); append(favorite)
     rules.map { "${it.field.name}:${it.op.name}:${it.value}" }.sorted().forEach { append('|'); append(it) }
 }
 
-fun PhotoQuery.hasFilterCriteria(): Boolean = rules.isNotEmpty() || hasLocation != null || camera != null || folderKey != null
+fun PhotoQuery.hasFilterCriteria(): Boolean = rules.isNotEmpty() || hasLocation != null || camera != null || folderKey != null || favorite != null
 
 fun PhotoQuery.filterDescription(resources: Resources): String = buildList {
     rules.forEach { rule ->
@@ -28,6 +28,7 @@ fun PhotoQuery.filterDescription(resources: Resources): String = buildList {
         add("${resources.getString(rule.field.labelRes)} ${rule.op.symbol} $value")
     }
     hasLocation?.let { add(resources.getString(if (it) R.string.quick_with_gps else R.string.filter_without_gps)) }
+    favorite?.let { add(resources.getString(if (it) R.string.photo_favorites_only else R.string.photo_favorites_not)) }
     camera?.let { add(it) }
     folderKey?.let { add(it.substringAfter(':').trimEnd('/').substringAfterLast('/')) }
 }.joinToString(" · ")
@@ -49,6 +50,7 @@ object FavoriteFilterCodec {
             favorite.query.hasLocation?.let { put("location", it) }
             favorite.query.camera?.let { put("camera", it) }
             favorite.query.folderKey?.let { put("folder", it) }
+            favorite.query.favorite?.let { put("favorite", it) }
         }) }
     }.toString()
 
@@ -68,6 +70,7 @@ object FavoriteFilterCodec {
                     hasLocation = if (saved.has("location")) saved.getBoolean("location") else null,
                     camera = if (saved.has("camera")) saved.getString("camera") else null,
                     folderKey = if (saved.has("folder")) saved.getString("folder") else null,
+                    favorite = if (saved.has("favorite")) saved.getBoolean("favorite") else null,
                 )
                 val name = saved.getString("name").trim().also { require(it.isNotEmpty()) }
                 require(query.hasFilterCriteria())

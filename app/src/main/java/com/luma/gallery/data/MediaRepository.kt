@@ -55,6 +55,7 @@ class MediaRepository(context: Context) : Closeable {
             MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.WIDTH,
             MediaStore.Images.Media.HEIGHT, MediaStore.Images.Media.SIZE, MediaStore.Images.Media.MIME_TYPE,
         ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.MediaColumns.IS_FAVORITE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Images.Media.RELATIVE_PATH)
             else {
                 @Suppress("DEPRECATION")
@@ -111,6 +112,7 @@ class MediaRepository(context: Context) : Closeable {
                         mimeType = text(MediaStore.Images.Media.MIME_TYPE).ifBlank { if (video) "video/mp4" else "image/jpeg" },
                         durationMillis = if (video) number(MediaStore.Video.Media.DURATION).coerceAtLeast(0) else 0,
                         hidden = hidden,
+                        androidFavorite = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && number(MediaStore.MediaColumns.IS_FAVORITE) == 1L,
                     )
                 }
             }
@@ -128,11 +130,21 @@ class MediaRepository(context: Context) : Closeable {
         scanned + HiddenMediaSource(appContext).loadPhotos(preferences.hiddenMediaFolders(), indexed + scanned)
     }
 
+    /**
+     * The details read earlier, for all items in one read of the cache, so a fresh start shows the location pins,
+     * ratings and cameras with the first list instead of filling them in photo by photo.
+     */
+    suspend fun withCachedMetadata(photos: List<Photo>): List<Photo> = withContext(Dispatchers.IO) {
+        cache.findAll(photos, locationAllowed())
+    }
+
+    private fun locationAllowed() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+        appContext.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     /** Enrich a row lazily. A corrupt or unsupported image remains visible in the gallery. */
     suspend fun loadMetadata(photo: Photo): Photo = withContext(Dispatchers.IO) {
         coroutineContext.ensureActive()
-        val locationAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            appContext.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val locationAllowed = locationAllowed()
         cache.find(photo, locationAllowed)?.let { return@withContext it }
         if (photo.isVideo) {
             val video = VideoMetadataReader.read(appContext, Uri.parse(photo.uri), locationAllowed)
@@ -287,24 +299,60 @@ private class MetadataCache(context: Context) : SQLiteOpenHelper(context, "photo
             "metadata", null, "uri = ? AND modified = ? AND size = ? AND location_allowed = ?",
             arrayOf(photo.uri, photo.dateModified.toString(), photo.size.toString(), if (locationAllowed) "1" else "0"),
             null, null, null,
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) return@use null
-            val rating = cursor.getInt(cursor.getColumnIndexOrThrow("rating"))
-            photo.copy(
-                rating = rating, embeddedRating = rating,
-                camera = cursor.getString(cursor.getColumnIndexOrThrow("camera")),
-                lens = cursor.getString(cursor.getColumnIndexOrThrow("lens")),
-                iso = cursor.nullableDouble("iso")?.toInt(), aperture = cursor.nullableDouble("aperture"),
-                focalLength = cursor.nullableDouble("focal_length"), exposureSeconds = cursor.nullableDouble("exposure"),
-                latitude = cursor.nullableDouble("latitude"), longitude = cursor.nullableDouble("longitude"),
-                durationMillis = cursor.getLong(cursor.getColumnIndexOrThrow("duration")).takeIf { it > 0 } ?: photo.durationMillis,
-                width = cursor.getInt(cursor.getColumnIndexOrThrow("width")).takeIf { it > 0 } ?: photo.width,
-                height = cursor.getInt(cursor.getColumnIndexOrThrow("height")).takeIf { it > 0 } ?: photo.height,
-                dateTaken = cursor.getLong(cursor.getColumnIndexOrThrow("date_taken")).takeIf { it > 0 } ?: photo.dateTaken,
-                metadataLoaded = true,
-            )
-        }
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.detailsFor(photo, CachedColumns(cursor)) else null }
     }.getOrNull()
+
+    /** [find] for a whole list in one query; items without a matching row stay as they are. */
+    fun findAll(photos: List<Photo>, locationAllowed: Boolean): List<Photo> {
+        if (photos.isEmpty()) return photos
+        val positions = HashMap<String, Int>(photos.size * 2)
+        photos.forEachIndexed { index, photo -> positions[photo.uri] = index }
+        val result = photos.toMutableList()
+        runCatching {
+            readableDatabase.query("metadata", null, "location_allowed = ?", arrayOf(if (locationAllowed) "1" else "0"),
+                null, null, null).use { cursor ->
+                val columns = CachedColumns(cursor)
+                while (cursor.moveToNext()) {
+                    val index = positions[cursor.getString(columns.uri)] ?: continue
+                    val photo = photos[index]
+                    // The same rule as [find]: a changed file (other date or size) is read again.
+                    if (cursor.getLong(columns.modified) == photo.dateModified && cursor.getLong(columns.size) == photo.size) {
+                        result[index] = cursor.detailsFor(photo, columns)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /** The columns' positions, looked up once per query rather than for every row. */
+    private class CachedColumns(cursor: Cursor) {
+        val uri = cursor.getColumnIndexOrThrow("uri"); val modified = cursor.getColumnIndexOrThrow("modified")
+        val size = cursor.getColumnIndexOrThrow("size"); val rating = cursor.getColumnIndexOrThrow("rating")
+        val camera = cursor.getColumnIndexOrThrow("camera"); val lens = cursor.getColumnIndexOrThrow("lens")
+        val iso = cursor.getColumnIndexOrThrow("iso"); val aperture = cursor.getColumnIndexOrThrow("aperture")
+        val focalLength = cursor.getColumnIndexOrThrow("focal_length"); val exposure = cursor.getColumnIndexOrThrow("exposure")
+        val latitude = cursor.getColumnIndexOrThrow("latitude"); val longitude = cursor.getColumnIndexOrThrow("longitude")
+        val duration = cursor.getColumnIndexOrThrow("duration"); val width = cursor.getColumnIndexOrThrow("width")
+        val height = cursor.getColumnIndexOrThrow("height"); val dateTaken = cursor.getColumnIndexOrThrow("date_taken")
+    }
+
+    private fun Cursor.detailsFor(photo: Photo, columns: CachedColumns): Photo {
+        val rating = getInt(columns.rating)
+        return photo.copy(
+            rating = rating, embeddedRating = rating,
+            camera = getString(columns.camera),
+            lens = getString(columns.lens),
+            iso = nullableDouble(columns.iso)?.toInt(), aperture = nullableDouble(columns.aperture),
+            focalLength = nullableDouble(columns.focalLength), exposureSeconds = nullableDouble(columns.exposure),
+            latitude = nullableDouble(columns.latitude), longitude = nullableDouble(columns.longitude),
+            durationMillis = getLong(columns.duration).takeIf { it > 0 } ?: photo.durationMillis,
+            width = getInt(columns.width).takeIf { it > 0 } ?: photo.width,
+            height = getInt(columns.height).takeIf { it > 0 } ?: photo.height,
+            dateTaken = getLong(columns.dateTaken).takeIf { it > 0 } ?: photo.dateTaken,
+            metadataLoaded = true,
+        )
+    }
 
     fun save(photo: Photo, locationAllowed: Boolean) {
         runCatching {
@@ -321,7 +369,5 @@ private class MetadataCache(context: Context) : SQLiteOpenHelper(context, "photo
         }
     }
 
-    private fun Cursor.nullableDouble(column: String): Double? = getColumnIndexOrThrow(column).let {
-        if (isNull(it)) null else getDouble(it)
-    }
+    private fun Cursor.nullableDouble(column: Int): Double? = if (isNull(column)) null else getDouble(column)
 }

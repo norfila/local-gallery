@@ -68,6 +68,35 @@ class MediaRepositoryTest {
         }
     }
 
+    /** A fresh start shows the details read before (such as the location pin) with the first list. */
+    @Test fun theWholeListTakesItsCachedDetailsInOneRead() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val rootPath = "Pictures/LumaTest-${UUID.randomUUID()}/"
+        val first = createImage(context, rootPath, "first.jpg", 4)
+        val second = createImage(context, rootPath, "second.jpg", 2)
+        try {
+            val repository = MediaRepository(context)
+            val listed = repository.loadPhotos().filter { it.folderKey.endsWith(rootPath) }
+            assertEquals(2, listed.size)
+            assertTrue("Nothing was read yet", repository.withCachedMetadata(listed).none { it.metadataLoaded })
+            val read = repository.loadMetadata(listed.first { it.name == "first.jpg" })
+            val cached = repository.withCachedMetadata(listed)
+            assertEquals("The cache gives the same details as reading the file", read, cached.first { it.name == "first.jpg" })
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                assertTrue(cached.first { it.name == "first.jpg" }.hasLocation)
+            }
+            assertFalse("An item not read yet stays bare", cached.first { it.name == "second.jpg" }.metadataLoaded)
+            // A changed file (another date) is read again rather than shown with its old details.
+            val changed = listed.map { if (it.name == "first.jpg") it.copy(dateModified = it.dateModified + 1) else it }
+            assertFalse(repository.withCachedMetadata(changed).first { it.name == "first.jpg" }.metadataLoaded)
+            repository.close()
+        } finally {
+            context.contentResolver.delete(first, null, null)
+            context.contentResolver.delete(second, null, null)
+        }
+    }
+
     private fun createImage(context: Context, path: String, name: String, rating: Int): android.net.Uri {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)

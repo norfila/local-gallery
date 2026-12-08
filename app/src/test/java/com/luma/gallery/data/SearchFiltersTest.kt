@@ -21,6 +21,19 @@ class SearchFiltersTest {
         assertEquals(merged, merged.addFilterCriteria(favorite))
     }
 
+    /** Hearts filter like GPS: a criterion of its own that saved searches keep and the library can combine. */
+    @Test fun favoritesAreACriterionThatSavedSearchesKeep() {
+        val source = (1L..4L).map { photo(it).copy(favorite = it % 2 == 0L) }
+        assertEquals(listOf(2L, 4L), PhotoQuery(favorite = true).apply(source).map { it.id })
+        assertEquals(listOf(1L, 3L), PhotoQuery(favorite = false).apply(source).map { it.id })
+        val merged = PhotoQuery(search = "Trip", rules = listOf(rating)).addFilterCriteria(PhotoQuery(favorite = true))
+        assertEquals(true, merged.favorite)
+        assertTrue(merged.includesFilter(PhotoQuery(favorite = true)))
+        assertEquals(setOf("Favorite"), PhotoQuery(favorite = false).filterConflicts(PhotoQuery(favorite = true)))
+        assertTrue(PhotoQuery(favorite = true).hasFilterCriteria())
+        assertTrue(PhotoQuery(favorite = true).filterKey() != PhotoQuery().filterKey())
+    }
+
     @Test fun differentBoundariesOnTheSameFieldRemainAnAndRange() {
         val minimum = lowIso.copy(id = 8, op = CompareOp.GREATER_OR_EQUAL, value = 100.0)
         val query = PhotoQuery(rules = listOf(lowIso)).addFilterCriteria(PhotoQuery(rules = listOf(minimum)))

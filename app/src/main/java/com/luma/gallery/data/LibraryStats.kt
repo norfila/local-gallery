@@ -42,6 +42,7 @@ data class LibraryStats(
     val undated: Int,
     val withLocation: StatEntry,
     val withoutLocation: StatEntry,
+    val favorites: StatEntry,
     val countries: List<StatEntry>,
     val cameras: List<StatEntry>,
     val lenses: List<StatEntry>,
@@ -88,6 +89,8 @@ fun libraryStats(photos: List<Photo>, countryOf: (Double, Double) -> String?, zo
         undated = photos.size - dated.size,
         withLocation = StatEntry("gps", "", located.size, filter = PhotoQuery(hasLocation = true)),
         withoutLocation = StatEntry("no-gps", "", scanned.size - located.size, filter = PhotoQuery(hasLocation = false)),
+        // Hearts are read with the library itself, so they count before any details are read.
+        favorites = StatEntry("favorites", "", photos.count { it.favorite }, filter = PhotoQuery(favorite = true)),
         countries = located.mapNotNull { photo -> countryOf(photo.latitude!!, photo.longitude!!) }
             .groupingBy { it }.eachCount().map { (code, count) -> StatEntry(code, code, count) }.sortedByCount(),
         // The camera filter ignores case and skips blank names, so the lines do the same.

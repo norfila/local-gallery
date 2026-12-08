@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -352,6 +353,8 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
                     modifier = Modifier.testTag("tile-rating"))
             }
             Spacer(Modifier.weight(1f))
+            if (photo.favorite) Icon(Icons.Filled.Favorite, stringResource(R.string.grid_favorite), tint = Color.White, modifier = Modifier.size(13.dp))
+            if (photo.favorite && photo.hasLocation) Spacer(Modifier.width(4.dp))
             if (photo.hasLocation) Icon(Icons.Outlined.Place, stringResource(R.string.grid_has_gps), tint = Color.White.copy(alpha = .85f), modifier = Modifier.size(13.dp))
         }
     }
@@ -397,6 +400,7 @@ private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (badge != null) Text(badge, style = MaterialTheme.typography.labelSmall, color = accent)
         }
+        if (photo.favorite) Icon(Icons.Filled.Favorite, stringResource(R.string.grid_favorite), tint = accent, modifier = Modifier.size(16.dp))
         if (photo.rating > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Star, null, tint = accent, modifier = Modifier.size(14.dp))
             Text("${photo.rating}", color = main, style = MaterialTheme.typography.labelMedium)

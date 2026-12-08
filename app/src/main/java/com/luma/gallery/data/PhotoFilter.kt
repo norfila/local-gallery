@@ -83,15 +83,18 @@ data class PhotoQuery(
     val hasLocation: Boolean? = null,
     val camera: String? = null,
     val folderKey: String? = null,
+    /** True: only favorites; false: only items without a heart; null: either. */
+    val favorite: Boolean? = null,
 ) {
     fun apply(photos: List<Photo>): List<Photo> {
         val text = search.trim()
-        if (rules.isEmpty() && text.isEmpty() && hasLocation == null && camera == null && folderKey == null) return photos
+        if (rules.isEmpty() && text.isEmpty() && hasLocation == null && camera == null && folderKey == null && favorite == null) return photos
         return photos.filter { photo ->
             rules.all { it.matches(photo) } &&
                 (hasLocation == null || photo.hasLocation == hasLocation) &&
                 (camera == null || photo.camera.equals(camera, ignoreCase = true)) &&
                 (folderKey == null || photo.folderKey == folderKey) &&
+                (favorite == null || photo.favorite == favorite) &&
                 (text.isEmpty() || photo.name.contains(text, ignoreCase = true) || photo.camera.contains(text, ignoreCase = true) ||
                     photo.folder.contains(text, ignoreCase = true) || photo.folderKey.substringAfter(':').contains(text, ignoreCase = true))
         }

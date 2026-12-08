@@ -11,7 +11,14 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.luma.gallery.data.NavigationItem
+import com.luma.gallery.data.NavigationSize
 import com.luma.gallery.data.ThemeMode
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +69,21 @@ class FloatingNavigationTest {
         chevron().assertDoesNotExist()
         compose.runOnIdle { available.value = true; tab.intValue = 1 }
         chevron().assertDoesNotExist()
+    }
+
+    @Test fun allLabelsShareTheSizeAtWhichTheLongestWordFits() {
+        val pages = listOf(NavigationItem.LIBRARY, NavigationItem.ALBUMS, NavigationItem.FAVORITES, NavigationItem.COUNTRIES, NavigationItem.STATISTICS)
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) {
+            Box(Modifier.width(240.dp)) { NavigationPill(pages, 0, {}, showLabels = true, size = NavigationSize.MEDIUM) }
+        } }
+        val sizes = listOf("Library", "Albums", "Favorites", "Countries", "Statistics").map { word ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(word, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("$word must fit without an ellipsis", layouts.single().isLineEllipsized(0))
+            layouts.single().layoutInput.style.fontSize
+        }
+        assertEquals("Every label has the same size", 1, sizes.toSet().size)
+        assertTrue("In a narrow bar the longest word makes them all smaller than 11 sp", sizes.first().value < 11f)
     }
 
     @Test fun floatingNavigationHasAnOpaqueBackgroundInLightAppearance() = assertOpaqueNavigation(ThemeMode.LIGHT)

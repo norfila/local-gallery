@@ -171,7 +171,7 @@ class SearchWorkspaceTest {
         compose.onNodeWithTag("all-filters-button").performClick()
         openIsoEditor()
         chooseAtMost800()
-        compose.onNodeWithContentDescription("Favorite this filter").performClick()
+        compose.onNodeWithContentDescription("Save this filter as a search").performClick()
         saveFavorite("Low ISO")
         val single = AppPreferences(context).favoriteFilters().single { it.name == "Low ISO" }.query
         assertEquals(1, single.rules.size)
@@ -188,7 +188,7 @@ class SearchWorkspaceTest {
         compose.showSearchResults()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("search-open").performClick()
-        compose.onNodeWithContentDescription("Add favorite Best with GPS").assertExists()
+        compose.onNodeWithContentDescription("Add saved search Best with GPS").assertExists()
         favorite("Low ISO")
         expectCount("2 photos")
         compose.onNodeWithTag("search-text").assertTextEquals(prefix)
@@ -265,10 +265,10 @@ class SearchWorkspaceTest {
         openFixtureSearch()
         favorite("Highly rated")
         expectCount("1 photo")
-        compose.onNodeWithContentDescription("Manage favorites").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Delete favorite Highly rated").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Manage saved searches").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Delete saved search Highly rated").assertIsDisplayed()
         capture("search-favorite-manager")
-        compose.onNodeWithContentDescription("Edit favorite Highly rated").performClick()
+        compose.onNodeWithContentDescription("Edit saved search Highly rated").performClick()
         compose.onNode(hasText("Remove") and hasClickAction()).assertDoesNotExist()
         compose.onNodeWithTag("favorite-name").assert(hasText("Highly rated"))
         capture("search-edit-favorite")
@@ -276,17 +276,17 @@ class SearchWorkspaceTest {
         val renamed = AppPreferences(context).favoriteFilters().single { it.id == ratingFavorite.id }
         assertEquals("Top picks", renamed.name)
         assertEquals(ratingFavorite.query, renamed.query)
-        compose.onNodeWithContentDescription("Manage favorites").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Delete favorite Top picks").performClick()
+        compose.onNodeWithContentDescription("Manage saved searches").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Delete saved search Top picks").performClick()
         compose.waitUntil(10_000) { AppPreferences(context).favoriteFilters().none { it.id == ratingFavorite.id } }
         compose.onNodeWithText("Done").performClick()
-        compose.onNodeWithContentDescription("Add favorite Top picks").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add saved search Top picks").assertDoesNotExist()
         expectCount("1 photo")
         compose.showSearchResults()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("search-open").performClick()
-        compose.onNodeWithContentDescription("Add favorite Top picks").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Add favorite Highly rated").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add saved search Top picks").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add saved search Highly rated").assertDoesNotExist()
         expectCount("1 photo")
     }
 
@@ -309,7 +309,7 @@ class SearchWorkspaceTest {
         compose.onNodeWithContentDescription("${prefix}unrated.jpg").assertDoesNotExist()
     }
 
-    private fun favorite(name: String) = compose.onNodeWithContentDescription("Add favorite $name").performScrollTo().performClick()
+    private fun favorite(name: String) = compose.onNodeWithContentDescription("Add saved search $name").performScrollTo().performClick()
     private fun expectCount(label: String) {
         compose.waitUntil(15_000) {
             compose.onAllNodes(hasTestTag("search-result-count") and hasText("Show $label"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -341,7 +341,7 @@ class SearchWorkspaceTest {
     }
     private fun saveFavorite(name: String) {
         compose.onNodeWithTag("favorite-name").performTextReplacement(name)
-        compose.onNode(hasText("Save favorite") and hasClickAction()).performClick()
+        compose.onNode(hasText("Save search") and hasClickAction()).performClick()
         compose.waitUntil(10_000) { AppPreferences(context).favoriteFilters().any { it.name == name } }
     }
     private fun capture(name: String) {

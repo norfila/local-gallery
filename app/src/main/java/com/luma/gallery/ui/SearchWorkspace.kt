@@ -68,16 +68,18 @@ private fun SearchCount.button(): String {
 internal fun conflictLabel(key: String): String = stringResource(when (key) {
     "Camera" -> R.string.meta_camera
     "Folder" -> R.string.meta_folder
+    "Favorite" -> R.string.nav_favorites
     else -> R.string.section_location
 })
 
 internal val PhotoQuerySaver = listSaver<PhotoQuery, String>(
-    save = { query -> listOf(query.search, query.hasLocation?.toString().orEmpty(), query.camera.orEmpty(), query.folderKey.orEmpty()) +
-        query.rules.flatMap { listOf(it.id.toString(), it.field.name, it.op.name, it.value.toString()) } },
+    save = { query -> listOf(query.search, query.hasLocation?.toString().orEmpty(), query.camera.orEmpty(), query.folderKey.orEmpty(),
+        query.favorite?.toString().orEmpty()) + query.rules.flatMap { listOf(it.id.toString(), it.field.name, it.op.name, it.value.toString()) } },
     restore = { saved -> runCatching {
-        require(saved.size >= 4 && (saved.size - 4) % 4 == 0)
+        require(saved.size >= 5 && (saved.size - 5) % 4 == 0)
         PhotoQuery(search = saved[0], hasLocation = saved[1].toBooleanStrictOrNull(), camera = saved[2].ifEmpty { null }, folderKey = saved[3].ifEmpty { null },
-            rules = saved.drop(4).chunked(4).map { FilterRule(it[0].toLong(), MetadataField.valueOf(it[1]), CompareOp.valueOf(it[2]), it[3].toDouble()) })
+            favorite = saved[4].toBooleanStrictOrNull(),
+            rules = saved.drop(5).chunked(4).map { FilterRule(it[0].toLong(), MetadataField.valueOf(it[1]), CompareOp.valueOf(it[2]), it[3].toDouble()) })
     }.getOrDefault(PhotoQuery()) },
 )
 

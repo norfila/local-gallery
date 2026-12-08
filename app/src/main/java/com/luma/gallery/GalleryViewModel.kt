@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.luma.gallery.data.AndroidFavoriteSync
 import com.luma.gallery.data.Album
 import com.luma.gallery.data.LibraryStore
 import com.luma.gallery.data.MediaRepository
@@ -21,11 +22,16 @@ import com.luma.gallery.data.AppPreferences
 import com.luma.gallery.data.ColorPalette
 import com.luma.gallery.data.ThemeMode
 import com.luma.gallery.data.StartPage
+import com.luma.gallery.data.NavigationItem
+import com.luma.gallery.data.NavigationSize
+import com.luma.gallery.data.StatisticsSection
 import com.luma.gallery.data.PhotoLayout
 import com.luma.gallery.data.PhotoQuery
 import com.luma.gallery.data.FavoriteFilter
 import com.luma.gallery.data.filterKey
 import com.luma.gallery.data.HiddenFileScanner
+import com.luma.gallery.data.PhotoFavorites
+import com.luma.gallery.data.mediaStoreUri
 import com.luma.gallery.data.userMessage
 import com.luma.gallery.R
 import com.luma.gallery.ui.clearMapTileCache
@@ -81,6 +87,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         private set
     var libraryReady by mutableStateOf(false)
         private set
+    /**
+     * False until the first look at storage has shown its list (or failed). Until then an empty library only means
+     * "not read yet", so the pages show nothing rather than "no photos" for a moment after a start.
+     */
+    var libraryListed by mutableStateOf(false)
+        private set
     var photos by mutableStateOf<List<Photo>>(emptyList())
         private set
     var albums by mutableStateOf<List<Album>>(emptyList())
@@ -89,10 +101,23 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         private set
     var loaded by mutableStateOf(0)
         private set
+    /**
+     * True while details of shown items are still being read. A refresh that already knows every item's details
+     * (after a heart, a move, coming back to the app) runs without it, so the library does not flash a progress note.
+     */
+    var readingDetails by mutableStateOf(false)
+        private set
+    /** Until this time, coming back to the app does not reload the library (see [returningFromSystemScreen]). */
+    private var skipResumeRefreshUntil = 0L
     var error by mutableStateOf<String?>(null)
         private set
     private var scan: Job? = null
     private var scanGeneration = 0L
+    /** Gallery's favorites (see PhotoFavorites); applied to every published library. */
+    private var localFavorites: Set<String> = emptySet()
+    /** Photos Gallery itself gave Android's favorite mark (Settings sync), by media URI; see PhotoFavorites. */
+    var markedInAndroid by mutableStateOf<Set<String>>(emptySet())
+        private set
     private var observerJob: Job? = null
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -105,7 +130,13 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 // App ratings stay in the database for now but are not applied: only ratings stored in the files count.
-                libraryMutex.withLock { albums = withContext(Dispatchers.IO) { store.albums() } }
+                libraryMutex.withLock {
+                    albums = withContext(Dispatchers.IO) { store.albums() }
+                    localFavorites = withContext(Dispatchers.IO) { store.favorites() }
+                    markedInAndroid = withContext(Dispatchers.IO) { store.markedInAndroid() }
+                }
+                // A scan may have published before the app's own favorites were read.
+                publishPhotos(photos)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
                 error = application.getString(R.string.error_saved_data)
@@ -116,6 +147,40 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun refresh() = refreshLibrary(forceMetadata = false)
+
+    /**
+     * Gallery is about to open one of Android's own screens (syncing favorites with Android). Coming back from it would
+     * otherwise reload the whole library; Android's change notice already refreshes what changed.
+     */
+    fun returningFromSystemScreen() { skipResumeRefreshUntil = SystemClock.uptimeMillis() + 10_000 }
+
+    /** What syncing the hearts with Android's own favorite mark has to do now (Settings, see PhotoFavorites). */
+    fun androidFavoriteSync(): AndroidFavoriteSync = PhotoFavorites.androidSync(photos, markedInAndroid)
+
+    /**
+     * Android added ([marked]) or removed its favorite mark for [uris] on Gallery's request; null [marked] drops
+     * marks from Gallery's record that are already gone. The library shows the new marks at once; Android's change
+     * notice then reads them back.
+     */
+    fun recordAndroidMarks(uris: Collection<String>, marked: Boolean?) {
+        if (uris.isEmpty()) return
+        val changed = uris.toSet()
+        markedInAndroid = if (marked == true) markedInAndroid + changed else markedInAndroid - changed
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { store.setMarkedInAndroid(changed, marked == true) }
+                if (marked != null) publishPhotos(photos.map { photo ->
+                    if (photo.androidFavorite != marked && mediaStoreUri(photo)?.toString() in changed) photo.copy(androidFavorite = marked) else photo
+                })
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (failure: Exception) { error = failure.userMessage(getApplication(), R.string.photo_favorite_failed) }
+        }
+    }
+
+    /** Coming back to the app: the library may have changed, or access to it, while Gallery was away. */
+    fun onAppResumed() {
+        if (SystemClock.uptimeMillis() < skipResumeRefreshUntil) skipResumeRefreshUntil = 0L else refresh()
+    }
 
     fun rescan() = refreshLibrary(forceMetadata = true, forceHiddenScan = true)
 
@@ -143,35 +208,47 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 if (forceMetadata) media.clearMetadataCache()
                 scanningHidden = showHiddenMedia
                 val hiddenShown = photos.any { it.hidden }
+                // Items whose details came from the cache: they are shown with the first list and not read again.
+                val fromCache = HashSet<String>()
                 val (visible, hidden) = try {
-                    val indexed = media.loadPhotos()
+                    // Details already read stay while the files are unchanged, so neither a fresh start nor a
+                    // refresh shows the library without its location pins, ratings and cameras for a moment.
+                    val indexed = media.loadPhotos().withCachedDetails(fromCache).withKnownDetails()
                     // Show the library before walking storage for hidden media. While hidden items are
                     // shown, keep the current list until the walk finishes so the Hidden page never empties.
-                    if (!hiddenShown) publishPhotos(indexed)
-                    indexed to media.loadHiddenPhotos(indexed, forceHiddenScan)
+                    if (!hiddenShown) { publishPhotos(indexed); libraryListed = true }
+                    indexed to media.loadHiddenPhotos(indexed, forceHiddenScan).withCachedDetails(fromCache).withKnownDetails()
                 } finally { scanningHidden = false }
                 val initial = if (hidden.isEmpty()) visible
                     else (visible + hidden).sortedWith(compareByDescending<Photo> { it.dateTaken }.thenBy { it.uri })
                 if (hiddenShown || hidden.isNotEmpty()) publishPhotos(initial)
                 val enriched = initial.toMutableList()
                 var lastPublished = SystemClock.uptimeMillis()
+                var unpublished = false
                 for ((index, photo) in initial.withIndex()) {
+                    if (photo.uri in fromCache) continue
                     enriched[index] = media.loadMetadata(photo)
+                    unpublished = true
                     val now = SystemClock.uptimeMillis()
-                    if (now - lastPublished >= 750L || index == initial.lastIndex) {
+                    if (now - lastPublished >= 750L) {
                         loaded = index + 1
                         // A copy each time: publishing the list that is still being filled in would be the same
                         // object as last time, so the screen would not notice the newer details.
                         publishPhotos(enriched.toList())
                         lastPublished = now
+                        unpublished = false
                     }
                 }
+                loaded = initial.size
+                if (unpublished) publishPhotos(enriched.toList())
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
                 error = getApplication<Application>().getString(if (failure is SecurityException) R.string.error_access_changed else R.string.error_library)
             } finally {
                 if (generation == scanGeneration) {
                     indexing = false
+                    readingDetails = false
+                    libraryListed = true
                     AlbumWidgetProvider.refreshAll(getApplication())
                 }
             }
@@ -180,8 +257,51 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun publishPhotos(source: List<Photo>) {
         libraryMutex.withLock {
-            photos = source
-            AlbumWidgetProvider.shareLibrary(source)
+            val shown = source.map { it.withFavorite() }
+            photos = shown
+            readingDetails = indexing && shown.any { !it.metadataLoaded }
+            AlbumWidgetProvider.shareLibrary(shown)
+        }
+    }
+
+    /** Applies the cached details in one read and notes which items they covered. */
+    private suspend fun List<Photo>.withCachedDetails(fromCache: MutableSet<String>): List<Photo> =
+        media.withCachedMetadata(this).onEach { if (it.metadataLoaded) fromCache += it.uri }
+
+    /** Carries over the details read earlier for each unchanged file (same row, same date and size). */
+    private fun List<Photo>.withKnownDetails(): List<Photo> {
+        val known = photos.filter { it.metadataLoaded }.associateBy { it.uri }
+        if (known.isEmpty()) return this
+        return map { fresh ->
+            val old = known[fresh.uri]
+            if (old == null || old.dateModified != fresh.dateModified || old.size != fresh.size) fresh
+            else fresh.copy(
+                width = fresh.width.takeIf { it > 0 } ?: old.width, height = fresh.height.takeIf { it > 0 } ?: old.height,
+                // Android's media list keeps its own date; files outside it take theirs from the details.
+                dateTaken = if (mediaStoreUri(fresh) == null) old.dateTaken else fresh.dateTaken, rating = old.rating, embeddedRating = old.embeddedRating, camera = old.camera,
+                lens = old.lens, iso = old.iso, aperture = old.aperture, focalLength = old.focalLength,
+                exposureSeconds = old.exposureSeconds, latitude = old.latitude, longitude = old.longitude,
+                durationMillis = old.durationMillis.takeIf { it > 0 } ?: fresh.durationMillis, metadataLoaded = true,
+            )
+        }
+    }
+
+    private fun Photo.withFavorite(): Photo {
+        val marked = uri in localFavorites
+        return if (marked == favorite) this else copy(favorite = marked)
+    }
+
+    /** Adds or removes hearts: Gallery's own list, at once. */
+    fun markFavorites(changed: List<Photo>, favorite: Boolean) {
+        if (changed.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val uris = changed.mapTo(HashSet()) { it.uri }
+                withContext(Dispatchers.IO) { store.setFavorites(uris, favorite) }
+                localFavorites = if (favorite) localFavorites + uris else localFavorites - uris
+                publishPhotos(photos)
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (failure: Exception) { error = failure.userMessage(getApplication(), R.string.photo_favorite_failed) }
         }
     }
 
@@ -192,7 +312,26 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun changeColorPalette(palette: ColorPalette) { preferences.setColorPalette(palette); colorPalette = palette }
+    var statisticsSections by mutableStateOf(preferences.statisticsSections())
+        private set
+    fun showStatisticsSection(section: StatisticsSection, shown: Boolean) {
+        val updated = if (shown) statisticsSections + section else statisticsSections - section
+        preferences.setStatisticsSections(updated); statisticsSections = updated
+    }
     fun changePureBlack(black: Boolean) { preferences.setPureBlack(black); pureBlack = black }
+    /** The floating bar at the bottom: its pages (Library first), labels and size, as chosen in Settings. */
+    var navigationItems by mutableStateOf(preferences.navigationItems())
+        private set
+    var navigationLabels by mutableStateOf(preferences.navigationLabels())
+        private set
+    var navigationSize by mutableStateOf(preferences.navigationSize())
+        private set
+    fun showNavigationItem(item: NavigationItem, shown: Boolean) {
+        val updated = NavigationItem.normalized(if (shown) navigationItems + item else navigationItems - item)
+        preferences.setNavigationItems(updated); navigationItems = updated
+    }
+    fun changeNavigationLabels(labels: Boolean) { preferences.setNavigationLabels(labels); navigationLabels = labels }
+    fun changeNavigationSize(size: NavigationSize) { preferences.setNavigationSize(size); navigationSize = size }
 
     fun changeStartPage(page: StartPage) { preferences.setStartPage(page); startPage = page }
     fun changePhotoColumns(columns: Int) { preferences.setPhotoColumns(columns); photoColumns = columns.coerceIn(1, 6) }

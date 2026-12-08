@@ -86,9 +86,9 @@ internal fun rememberHiddenAccessActions(model: GalleryViewModel, snackbar: Snac
 
 /** First visit without any access: the two ways in, each with one button. */
 @Composable
-internal fun HiddenSetup(actions: HiddenAccessActions, onStorageAccess: () -> Unit, modifier: Modifier = Modifier, bottomInset: Dp = 0.dp) {
+internal fun HiddenSetup(actions: HiddenAccessActions, onStorageAccess: () -> Unit, modifier: Modifier = Modifier, bottomContentPadding: Dp = 120.dp) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 120.dp + bottomInset)
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = bottomContentPadding)
         .testTag("hidden-setup"), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(44.dp), tint = colors.primary)
         Spacer(Modifier.height(16.dp))

@@ -27,6 +27,12 @@ import com.luma.gallery.data.ThemeMode
 import com.luma.gallery.data.StartPage
 import com.luma.gallery.data.PhotoLayout
 import com.luma.gallery.data.FavoriteFilterCodec
+import com.luma.gallery.data.StatisticsSection
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
+import com.luma.gallery.data.NavigationSize
+import com.luma.gallery.data.NavigationItem
 import java.io.File
 import org.junit.After
 import org.junit.Before
@@ -54,6 +60,8 @@ class GalleryUiTest {
             val originalColumns = preferences.photoColumns()
             val originalFolderLayout = preferences.folderLayout()
             val originalFavorites = preferences.favoriteFilters()
+            val originalStatistics = preferences.statisticsSections()
+            val originalNavigation = Triple(preferences.navigationItems(), preferences.navigationLabels(), preferences.navigationSize())
             // The ViewModel reads these during activity launch, before @Before runs.
             preferences.setThemeMode(ThemeMode.SYSTEM)
             preferences.setColorPalette(ColorPalette.SAGE)
@@ -63,9 +71,23 @@ class GalleryUiTest {
             preferences.setPhotoColumns(3)
             preferences.setFolderLayout(PhotoLayout.GRID)
             preferences.setFavoriteFilters(FavoriteFilterCodec.defaults())
+            preferences.setStatisticsSections(StatisticsSection.defaults)
+            preferences.setNavigationItems(NavigationItem.defaults)
+            preferences.setNavigationLabels(true)
+            preferences.setNavigationSize(NavigationSize.MEDIUM)
             val originalOnlineMap = preferences.onlineMap()
             preferences.setOnlineMap(true)
+            // Hearts left on other photos (from trying the app on this emulator) would change the counts the
+            // favorites tests read, so they are set aside until the test is over.
+            val (originalHearts, originalMarks) = LibraryStore(context).use { store ->
+                (store.favorites() to store.markedInAndroid()).also { (hearts, marks) ->
+                    store.setFavorites(hearts, false); store.setMarkedInAndroid(marks, false)
+                }
+            }
             try { base.evaluate() } finally {
+                LibraryStore(context).use { store ->
+                    store.setFavorites(originalHearts, true); store.setMarkedInAndroid(originalMarks, true)
+                }
                 if (originalOnlineMap == null) preferences.forgetOnlineMapChoice() else preferences.setOnlineMap(originalOnlineMap)
                 preferences.setThemeMode(originalTheme)
                 preferences.setColorPalette(originalPalette)
@@ -75,6 +97,13 @@ class GalleryUiTest {
                 preferences.setPhotoColumns(originalColumns)
                 preferences.setFolderLayout(originalFolderLayout)
                 preferences.setFavoriteFilters(originalFavorites)
+                preferences.setStatisticsSections(originalStatistics)
+                preferences.setNavigationItems(originalNavigation.first)
+                preferences.setNavigationLabels(originalNavigation.second)
+                preferences.setNavigationSize(originalNavigation.third)
+                // AppPreferences saves in the background. Write the restored values out now: a run that ends with this
+                // test can stop the process first and leave the test's choices (such as a bar without labels) behind.
+                context.getSharedPreferences("gallery_preferences", Context.MODE_PRIVATE).edit().commit()
             }
         }
     } }
@@ -88,6 +117,11 @@ class GalleryUiTest {
         if (Build.VERSION.SDK_INT >= 33) automation.grantRuntimePermission(context.packageName, Manifest.permission.READ_MEDIA_IMAGES)
         else automation.grantRuntimePermission(context.packageName, Manifest.permission.READ_EXTERNAL_STORAGE)
         if (Build.VERSION.SDK_INT >= 29) automation.grantRuntimePermission(context.packageName, Manifest.permission.ACCESS_MEDIA_LOCATION)
+        // A run stopped from outside never reached @After; its photos would make Android rename the new ones.
+        if (Build.VERSION.SDK_INT >= 29) runCatching {
+            context.contentResolver.delete(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                "${MediaStore.Images.Media.RELATIVE_PATH} = ?", arrayOf("Pictures/Gallery QA/"))
+        }
         images += seedImage("gallery-qa-alpine.jpg", 5, 0)
         images += seedImage("gallery-qa-coast.jpg", 2, 1)
         compose.activityRule.scenario.recreate()
@@ -100,6 +134,8 @@ class GalleryUiTest {
         LibraryStore(context).use { store ->
             store.albums().filter { it.name == albumName }.forEach { store.deleteAlbum(it.id) }
             images.forEach { store.setRating(it.toString(), null) }
+            store.setFavorites(images.mapTo(HashSet()) { it.toString() }, false)
+            store.setMarkedInAndroid(images.mapTo(HashSet()) { it.toString() }, false)
         }
         images.forEach { context.contentResolver.delete(it, null, null) }
     }
@@ -353,6 +389,17 @@ class GalleryUiTest {
         val page = compose.onNodeWithTag("statistics-screen")
         page.performScrollToNode(hasTestTag("stat-camera-gallery test camera"))
         compose.onNodeWithTag("stat-camera-gallery test camera").assert(hasText("Gallery Test Camera")).assert(hasText("2"))
+        // Ratings and exposure are for photographers: off at first, one switch away.
+        page.performScrollToNode(hasTestTag("statistics-more-sections"))
+        compose.onAllNodesWithTag("stat-rating-rating-5").assertCountEquals(0)
+        compose.onAllNodesWithTag("stat-aperture-APERTURE-2.8").assertCountEquals(0)
+        compose.onNodeWithTag("statistics-more-sections").performClick()
+        compose.onNodeWithTag("statistics-section-ratings").performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("statistics-section-aperture").performScrollTo().assertIsOff().performClick().assertIsOn()
+        capture("statistics-sections")
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("statistics-sections-sheet").fetchSemanticsNodes().isEmpty() }
+        assertEquals(StatisticsSection.defaults + StatisticsSection.RATINGS + StatisticsSection.APERTURE, AppPreferences(context).statisticsSections())
         page.performScrollToNode(hasTestTag("stat-rating-rating-2"))
         compose.onNodeWithTag("stat-rating-rating-5").assert(hasText("5 stars")).assert(hasText("1"))
         compose.onNodeWithTag("stat-rating-rating-2").assert(hasText("2 stars")).assert(hasText("1"))
@@ -374,6 +421,193 @@ class GalleryUiTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("1 PHOTO").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").assertExists()
         compose.onNodeWithContentDescription("gallery-qa-coast.jpg").assertDoesNotExist()
+    }
+
+    @Test fun heartsMarkPhotosForTheFavoritesPage() {
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Has GPS location").fetchSemanticsNodes().size >= 2 }
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-favorite").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("viewer-favorite").assert(hasContentDescription("Add to favorites")).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("viewer-favorite") and hasContentDescription("Remove from favorites")).fetchSemanticsNodes().isNotEmpty() }
+        // The heart lives in Gallery's own list; Android's mark only changes from Settings.
+        assertEquals(false, androidFavorite(images[0]))
+        capture("viewer-favorite")
+        compose.onNodeWithContentDescription("Close photo").performClick()
+        // The tile shows the heart as well.
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Favorite", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        drawerItem("Favorites").performClick()
+        searchQaPhotos()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("1 PHOTO").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").assertExists()
+        compose.onNodeWithContentDescription("gallery-qa-coast.jpg").assertDoesNotExist()
+        capture("favorites")
+
+        // A selection removes the heart again, and the photo leaves the page.
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performTouchInput { longClick() }
+        compose.onNodeWithTag("selection-favorite").assert(hasContentDescription("Remove from favorites")).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNodes().isEmpty() }
+        // Back leaves Favorites for the library, like the Hidden page.
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("All items").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun settingsSyncFavoritesWithAndroidsOwnMark() {
+        if (Build.VERSION.SDK_INT < 30) return
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Has GPS location").fetchSemanticsNodes().size >= 2 }
+        toggleFavorite("gallery-qa-coast.jpg", hearts = 1)
+        assertEquals(false, androidFavorite(images[1]))
+        // Android opens its request screen for the mark. With "Media management" allowed (as in Settings) it closes
+        // again at once instead of asking, so the test never has to answer it.
+        val previousManageMedia = shell("appops get ${context.packageName} MANAGE_MEDIA")
+        shell("appops set ${context.packageName} MANAGE_MEDIA allow")
+        try {
+            openSettings()
+            syncRow().assert(hasText("Sync favorites with Android")).assert(hasText("1 change not in Android yet", substring = true)).performClick()
+            // The row opens a sheet that explains the sync; only its button starts it.
+            compose.onNodeWithTag("settings-favorites-sheet").assertExists()
+            compose.onNodeWithText("1 favorite gets Android's mark.").assertExists()
+            compose.onNodeWithText("Marks from other apps").assertExists()
+            assertEquals(false, androidFavorite(images[1]))
+            capture("settings-favorites-sheet")
+            syncNow()
+            compose.waitUntil(15_000) { androidFavorite(images[1]) == true }
+            waitThroughAndroidScreen(hasText("1 change synced with Android"))
+            compose.waitUntil(10_000) { runCatching { syncRow().assert(hasText("Your favorite is marked in Android")) }.isSuccess }
+            // With nothing to sync, the sheet only explains. (The snackbar sits over the bottom rows until it goes.)
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("1 change synced with Android").fetchSemanticsNodes().isEmpty() }
+            syncRow().performClick()
+            compose.onNodeWithText("Nothing to sync: your favorite is marked in Android.").assertExists()
+            compose.onAllNodesWithTag("settings-favorites-sync-now").assertCountEquals(0)
+            compose.onNodeWithContentDescription("Close Sync favorites with Android").performClick()
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings-favorites-sheet").fetchSemanticsNodes().isEmpty() }
+
+            // Removing a heart leaves Android's mark until the next sync. One press then adds the new heart's mark and
+            // takes the old one away: two of Android's requests, one after the other.
+            leaveSettings()
+            toggleFavorite("gallery-qa-coast.jpg", hearts = 0)
+            toggleFavorite("gallery-qa-alpine.jpg", hearts = 1)
+            assertEquals(true, androidFavorite(images[1]))
+            openSettings()
+            syncRow().assert(hasText("2 changes not in Android yet", substring = true)).performClick()
+            compose.onNodeWithText("1 favorite gets Android's mark.", substring = true).assertExists()
+            compose.onNodeWithText("1 photo loses the mark Gallery added, because its heart is gone.", substring = true).assertExists()
+            syncNow()
+            compose.waitUntil(20_000) { androidFavorite(images[0]) == true && androidFavorite(images[1]) == false }
+            waitThroughAndroidScreen(hasText("2 changes synced with Android"))
+            compose.waitUntil(10_000) { runCatching { syncRow().assert(hasText("Your favorite is marked in Android")) }.isSuccess }
+
+            // The last heart removed: the sync still has its mark to take away.
+            leaveSettings()
+            toggleFavorite("gallery-qa-alpine.jpg", hearts = 0)
+            openSettings()
+            syncRow().assert(hasText("1 change not in Android yet", substring = true)).performClick()
+            syncNow()
+            compose.waitUntil(15_000) { androidFavorite(images[0]) == false }
+            waitThroughAndroidScreen(hasText("1 change synced with Android"))
+            compose.waitUntil(10_000) { runCatching { syncRow().assert(hasText("No favorites yet")).assertIsEnabled() }.isSuccess }
+        } finally {
+            if (!previousManageMedia.contains("allow")) shell("appops set ${context.packageName} MANAGE_MEDIA default")
+        }
+    }
+
+    private fun syncRow() = compose.onNodeWithTag("settings-favorites-android").performScrollTo()
+
+    /** Taps the sheet's button; the sheet closes and the sync starts (Android's screen may be in front meanwhile). */
+    private fun syncNow() {
+        compose.onNodeWithTag("settings-favorites-sync-now").performScrollTo().performClick()
+        compose.waitUntil(15_000) {
+            runCatching { compose.onAllNodesWithTag("settings-favorites-sheet").fetchSemanticsNodes().isEmpty() }.getOrDefault(false)
+        }
+    }
+
+    @Test fun theNavigationBarHoldsThePagesAndLookChosenInSettings() {
+        openSettings()
+        compose.onNodeWithTag("settings-navigation").performScrollTo().assert(hasText("Library, Albums, Map")).performClick()
+        compose.onNodeWithTag("settings-navigation-sheet").assertExists()
+        // Library is always there; Favorites joins the bar, and the labels go.
+        compose.onNodeWithTag("navigation-item-library").assertIsNotEnabled()
+        compose.onNodeWithTag("navigation-item-favorites").performScrollTo().performClick()
+        compose.onNode(hasText("Favorites") and hasAnyAncestor(hasTestTag("navigation-preview")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("navigation-labels").performScrollTo().performClick()
+        compose.onNodeWithTag("navigation-size").performScrollTo().performClick()
+        compose.onNodeWithText("Small").performClick()
+        // Five pages fill the bar: the last one waits until another goes.
+        compose.onNodeWithTag("navigation-item-countries").performScrollTo().performClick()
+        compose.onNodeWithTag("navigation-item-statistics").performScrollTo().assertIsNotEnabled().assert(hasText("Up to 5 pages fit in the bar"))
+        compose.onNodeWithTag("navigation-item-countries").performClick()
+        compose.onNodeWithTag("navigation-item-map").performScrollTo().performClick()
+        capture("settings-navigation-sheet")
+        compose.onNodeWithContentDescription("Close Navigation bar").performClick()
+        // Back waits for a window with focus; while the sheet's own window is still closing, it can wait in vain.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings-navigation-sheet").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("settings-navigation").assert(hasText("Library, Albums, Favorites"))
+        leaveSettings()
+
+        // The bar is lower without labels, and its pages are named for screen readers.
+        val bar = compose.onNodeWithTag("floating-navigation").fetchSemanticsNode().boundsInRoot
+        assertEquals(with(compose.density) { 60.dp.toPx() }, bar.height, 1.5f)
+        compose.onAllNodes(hasText("Albums") and hasAnyAncestor(hasTestTag("floating-navigation")), useUnmergedTree = true).assertCountEquals(0)
+        compose.onNode(hasContentDescription("Favorites") and hasAnyAncestor(hasTestTag("floating-navigation"))).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("No favorites yet").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Favorites") and hasAnyAncestor(hasTestTag("floating-navigation"))).assertIsSelected()
+        capture("navigation-favorites")
+        compose.onNode(hasContentDescription("Library") and hasAnyAncestor(hasTestTag("floating-navigation"))).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("All items").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf(NavigationItem.LIBRARY, NavigationItem.ALBUMS, NavigationItem.FAVORITES), AppPreferences(context).navigationItems())
+
+        // Map left the bar but still opens from the side menu; it is a page of its own, so nothing in the bar is chosen.
+        val barItem = hasAnyAncestor(hasTestTag("floating-navigation"))
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        drawerItem("Map").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(isSelected() and barItem).fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodes(isSelected() and barItem).assertCountEquals(0)
+        // Countries sits on the library, so Library is shown as chosen for it, as before.
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        drawerItem("Countries").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Library") and barItem and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun scanLibraryStartsFromItsSheet() {
+        openSettings()
+        compose.onNodeWithTag("settings-scan").performScrollTo().assert(hasText("Scan library")).performClick()
+        // The row explains the scan first; only the sheet's button starts it.
+        compose.onNodeWithTag("settings-scan-sheet").assertExists()
+        compose.onNodeWithText("What a scan does").assertExists()
+        compose.onNodeWithTag("settings-scan").assertIsEnabled()
+        capture("settings-scan-sheet")
+        compose.onNodeWithTag("settings-scan-now").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings-scan-sheet").fetchSemanticsNodes().isEmpty() }
+        // The row shows the scan until it has read the library again.
+        compose.waitUntil(30_000) { runCatching { compose.onNodeWithTag("settings-scan").assert(hasText("Photos, videos and metadata")).assertIsEnabled() }.isSuccess }
+    }
+
+    /** Selects one photo, taps the selection's heart and waits until [hearts] tiles show one. */
+    private fun toggleFavorite(name: String, hearts: Int) {
+        compose.onNodeWithContentDescription(name).performTouchInput { longClick() }
+        compose.onNodeWithTag("selection-favorite").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Favorite", useUnmergedTree = true).fetchSemanticsNodes().size == hearts }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("selection-favorite").fetchSemanticsNodes().isEmpty() }
+    }
+
+    private fun leaveSettings() {
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-coast.jpg").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** Android's own favorite mark for a photo, or null when it cannot be read. */
+    private fun androidFavorite(uri: Uri): Boolean? = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_FAVORITE), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) == 1 else null }
+
+    /** While Android's request screen is briefly in front, the app has no screen to look at; keep waiting. */
+    private fun waitThroughAndroidScreen(matcher: SemanticsMatcher) = compose.waitUntil(15_000) {
+        runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+    }
+
+    private fun shell(command: String): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
     }
 
     private fun drawerItem(label: String): SemanticsNodeInteraction =
