@@ -17,6 +17,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -191,6 +194,95 @@ class MapStylesUiTest {
         instrumentation.runOnMainSync {
             assertEquals(14.0, nativeMap.get().cameraPosition.zoom, 0.01)
         }
+    }
+
+    @Test fun aPlaceOpensItsOwnPhotosAndStaysOpenBeneathTheViewer() {
+        // Thirty photos in one spot: one bubble, more than the place's sheet shows at once.
+        val place = (1..30).map {
+            photo.copy(id = it.toLong(), uri = "content://com.luma.gallery.test/map-place/$it", name = "place-$it.jpg")
+        }
+        val opened = AtomicReference<Pair<Photo, List<Photo>>?>(null)
+        val viewing = mutableStateOf<String?>(null)
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                PhotoMapScreen(place, true, {}, {}, onlineMap = true, onOnlineMapChange = {},
+                    onPhotoGroupClick = { photo, group -> opened.set(photo to group) }, viewerPhotoUri = viewing.value)
+            }
+        }
+        awaitRenderedMap()
+        compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("30 photos around this location").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onAllNodesWithContentDescription("place-", substring = true).onFirst().performClick()
+        compose.waitUntil(5_000) { opened.get() != null }
+        val (first, group) = opened.get()!!
+        assertEquals("The viewer pages through this place only", place.map { it.uri }.toSet(), group.map { it.uri }.toSet())
+        assertEquals(first.uri, group.first().uri)
+
+        // The viewer opens on top; the sheet stays beneath it and shows the photo paged to when the viewer closes.
+        // First one the grid has laid out but the screen cuts off: the sheet opens at half height, so the lower part
+        // of the grid lies below the screen's edge.
+        fun wholeOnScreen(name: String) = compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().singleOrNull()
+            ?.let { it.boundsInWindow.height >= it.size.height - 1f } ?: false
+        val cutOff = group.firstOrNull {
+            compose.onAllNodesWithContentDescription(it.name).fetchSemanticsNodes().isNotEmpty() && !wholeOnScreen(it.name)
+        } ?: error("Every photo the grid laid out is whole on screen")
+        compose.runOnIdle { viewing.value = cutOff.uri }
+        compose.waitForIdle()
+        assertTrue("The photo paged to (${cutOff.name}) is not whole on screen", wholeOnScreen(cutOff.name))
+        // Then one the grid has not laid out at all. It is in the last row, which no scrolling lifts above the screen's
+        // edge at half height: in view, but not necessarily whole.
+        val last = group.last()
+        compose.onNodeWithContentDescription(last.name).assertDoesNotExist()
+        compose.runOnIdle { viewing.value = last.uri }
+        compose.onNodeWithContentDescription(last.name).assertIsDisplayed()
+        compose.runOnIdle { viewing.value = null }
+        compose.onNodeWithText("30 photos around this location").assertIsDisplayed()
+        compose.onNodeWithContentDescription(last.name).assertIsDisplayed()
+    }
+
+    /** Once the map is turned, the compass shows below the full-screen button, centred on it and no wider. */
+    @Test fun compassSitsBelowTheFullScreenButtonWithinItsWidth() {
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { PhotoMapScreen(listOf(photo), true, {}, {}, onlineMap = true, onOnlineMapChange = {}) } }
+        awaitRenderedMap()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val compass = AtomicReference<View>()
+        instrumentation.runOnMainSync {
+            val mapView = resumedMapView()
+            compass.set(mapView.findViewWithTag("compassView"))
+            mapView.getMapAsync { it.moveCamera(CameraUpdateFactory.bearingTo(45.0)) }
+        }
+        compose.waitUntil(5_000) {
+            var shown = false
+            instrumentation.runOnMainSync { compass.get().let { shown = it.isShown && it.width > 0 && it.alpha > 0.99f } }
+            shown
+        }
+        capture("map-compass")
+        val button = compose.onNodeWithTag("map-maximize").fetchSemanticsNode().boundsInWindow
+        instrumentation.runOnMainSync {
+            val view = compass.get()
+            // Where it is laid out: the turned compass's own corner has turned with it.
+            val at = IntArray(2).also((view.parent as View)::getLocationInWindow).let { intArrayOf(it[0] + view.left, it[1] + view.top) }
+            val density = view.resources.displayMetrics.density
+            val measured = "compass ${at[0]}..${at[0] + view.width} x ${at[1]}, button $button"
+            assertEquals("Compass size ($measured)", 36 * density, view.width.toFloat(), 1.5f)
+            assertTrue("The compass reaches past the button's left edge ($measured)", at[0] >= button.left - 1)
+            assertTrue("The compass reaches past the button's right edge ($measured)", at[0] + view.width <= button.right + 1)
+            assertEquals("The compass is not centred on the button ($measured)", button.center.x, at[0] + view.width / 2f, 1.5f)
+            assertTrue("The compass overlaps the button ($measured)", at[1] >= button.bottom)
+        }
+    }
+
+    private fun resumedMapView(): MapView {
+        fun findMap(view: View): MapView? {
+            if (view is MapView) return view
+            if (view is ViewGroup) for (index in 0 until view.childCount) {
+                findMap(view.getChildAt(index))?.let { return it }
+            }
+            return null
+        }
+        return ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .firstNotNullOf { findMap(it.window.decorView) }
     }
 
     private fun awaitRenderedMap() {

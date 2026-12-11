@@ -375,8 +375,8 @@ private fun ComparisonChoice(field: MetadataField, selected: CompareOp, onSelect
                     Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.filter_choose_comparison), Modifier.size(20.dp))
                 }
             }
-            DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
-                CompareOp.entries.forEach { op -> DropdownMenuItem(text = { Text(operatorLabel(op, field)) }, onClick = { expanded = false; onSelect(op) }, leadingIcon = { if (op == selected) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) }) }
+            GalleryMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                CompareOp.entries.forEach { op -> GalleryMenuChoice(operatorLabel(op, field), op == selected, onClick = { expanded = false; onSelect(op) }) }
             }
         }
     }
@@ -384,9 +384,9 @@ private fun ComparisonChoice(field: MetadataField, selected: CompareOp, onSelect
 
 /** Compatibility entry point; search embeds the catalog directly. */
 @Composable
-fun MetadataFilterSheet(query: PhotoQuery, photos: List<Photo>, onApply: (PhotoQuery) -> Unit, onDismiss: () -> Unit, favorites: List<FavoriteFilter> = emptyList(), onToggleFavorite: ((PhotoQuery) -> Unit)? = null, onManageFavorites: () -> Unit = {}) {
+fun MetadataFilterSheet(open: Boolean, query: PhotoQuery, photos: List<Photo>, onApply: (PhotoQuery) -> Unit, onDismiss: () -> Unit, favorites: List<FavoriteFilter> = emptyList(), onToggleFavorite: ((PhotoQuery) -> Unit)? = null, onManageFavorites: () -> Unit = {}) {
     var current by remember(query) { mutableStateOf(query) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+    GallerySheet(open, onDismiss) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.94f).imePadding()) {
             Text(stringResource(R.string.search_all_filters), Modifier.padding(horizontal = 22.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
             MetadataFilterCatalog(current, photos, { current = it }, favorites, { onToggleFavorite?.invoke(it) }, Modifier.weight(1f))

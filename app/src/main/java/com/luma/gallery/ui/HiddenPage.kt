@@ -142,11 +142,11 @@ internal fun HiddenEmpty(scanning: Boolean, onManage: () -> Unit) {
 
 /** All files access and the chosen folders, opened from the Hidden page header. */
 @Composable
-internal fun HiddenAccessSheet(model: GalleryViewModel, allFilesAccess: Boolean, onDismiss: () -> Unit) {
-    val snackbar = remember { SnackbarHostState() }
-    val actions = rememberHiddenAccessActions(model, snackbar)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp, modifier = Modifier.testTag("hidden-access-sheet")) {
+internal fun HiddenAccessSheet(open: Boolean, model: GalleryViewModel, allFilesAccess: Boolean, onDismiss: () -> Unit) {
+    GallerySheet(open, onDismiss, Modifier.testTag("hidden-access-sheet")) {
+        // Only while the sheet is on screen, as its folder picker and messages belong to it.
+        val snackbar = remember { SnackbarHostState() }
+        val actions = rememberHiddenAccessActions(model, snackbar)
         Box {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
                 val title = stringResource(R.string.hidden_access_title)

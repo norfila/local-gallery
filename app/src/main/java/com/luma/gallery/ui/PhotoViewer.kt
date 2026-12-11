@@ -138,6 +138,8 @@ fun PhotoViewer(
     /** Adds or removes the heart; the viewer shows it only where [canFavorite] allows. */
     onFavorite: ((Photo) -> Unit)? = null,
     canFavorite: (Photo) -> Boolean = { true },
+    /** Each photo paged to, the first one included. */
+    onPhotoShown: (Photo) -> Unit = {},
 ) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -165,7 +167,9 @@ fun PhotoViewer(
     LaunchedEffect(photos.size) {
         if (pager.currentPage > photos.lastIndex) pager.scrollToPage(photos.lastIndex)
     }
+    val currentOnPhotoShown by rememberUpdatedState(onPhotoShown)
     LaunchedEffect(photo.uri) {
+        currentOnPhotoShown(photo)
         overflowOpen = false
         video.load(photo.takeIf { it.isVideo })
     }

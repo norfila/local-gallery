@@ -7,7 +7,6 @@ import androidx.compose.ui.res.pluralStringResource
 import com.luma.gallery.data.PhotoFavorites
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -163,10 +161,8 @@ internal fun GallerySettingsPage(
             }
         }
         if (privacyOpen) PrivacyPolicyPage { privacyOpen = false }
-        info?.let { section ->
-            SettingsInfoSheet(section, model.photos.size, fullAccess, photoAccess, location,
-                onDismiss = { info = null }, onPhotos = { info = null; onPhotos() }, onLocation = { info = null; onLocation() })
-        }
+        SettingsInfoSheet(info, model.photos.size, fullAccess, photoAccess, location,
+            onDismiss = { info = null }, onPhotos = { info = null; onPhotos() }, onLocation = { info = null; onLocation() })
     }
 }
 
@@ -181,7 +177,7 @@ private fun ScanLibrarySettings(model: GalleryViewModel, onScan: () -> Unit) {
         subtitle = if (model.indexing) stringResource(R.string.reading_metadata, model.loaded, model.photos.size)
             else stringResource(R.string.settings_scan_subtitle),
         enabled = !model.indexing, loading = model.indexing, tag = "settings-scan", onClick = { open = true })
-    if (open) SettingsSheet(stringResource(R.string.settings_scan), onDismiss = { open = false }, tag = "settings-scan-sheet") {
+    SettingsSheet(open, stringResource(R.string.settings_scan), onDismiss = { open = false }, tag = "settings-scan-sheet") {
         Text(stringResource(R.string.scan_sheet_intro), style = MaterialTheme.typography.bodyMedium)
         SettingsInfoText(stringResource(R.string.scan_sheet_what_title), stringResource(R.string.scan_sheet_what_body))
         SettingsInfoText(stringResource(R.string.scan_sheet_time_title), stringResource(R.string.scan_sheet_time_body))
@@ -220,7 +216,7 @@ private fun FavoritesAndroidSyncSettings(model: GalleryViewModel, snackbar: Snac
             else -> stringResource(R.string.photo_favorites_empty_title)
         },
         enabled = !syncing, loading = syncing, tag = "settings-favorites-android", onClick = { open = true })
-    if (open) SettingsSheet(stringResource(R.string.settings_favorites_android), onDismiss = { open = false }, tag = "settings-favorites-sheet") {
+    SettingsSheet(open, stringResource(R.string.settings_favorites_android), onDismiss = { open = false }, tag = "settings-favorites-sheet") {
         Text(stringResource(R.string.favorites_sync_intro), style = MaterialTheme.typography.bodyMedium)
         SettingsInfoText(stringResource(R.string.favorites_sync_status_title), when {
             sync.changes > 0 -> listOfNotNull(
@@ -441,19 +437,9 @@ private fun <T> CompactSettingsDropdown(
                     Text(currentLabel, style = MaterialTheme.typography.labelLarge, color = colors.primary)
                     Icon(Icons.Filled.ArrowDropDown, null, tint = colors.primary)
                 }
-                DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 176.dp, max = 264.dp),
-                    shape = RoundedCornerShape(20.dp), containerColor = colors.surface, tonalElevation = 0.dp, shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, colors.outlineVariant)) {
+                GalleryMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 176.dp, max = 264.dp)) {
                     options.forEach { (option, name) ->
-                        Surface(Modifier.padding(horizontal = 6.dp), shape = RoundedCornerShape(14.dp),
-                            color = if (option == value) colors.primaryContainer else Color.Transparent) {
-                            // Text on the highlight uses its own colour: Android's colours only promise contrast for that pair.
-                            val onChoice = if (option == value) colors.onPrimaryContainer else colors.onSurface
-                            DropdownMenuItem(text = { Text(name, style = MaterialTheme.typography.bodyMedium) },
-                                onClick = { expanded = false; onChoose(option) },
-                                colors = MenuDefaults.itemColors(textColor = onChoice, trailingIconColor = onChoice),
-                                trailingIcon = { if (option == value) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp)) })
-                        }
+                        GalleryMenuChoice(name, option == value, onClick = { expanded = false; onChoose(option) })
                     }
                 }
             }
@@ -496,9 +482,10 @@ private fun SettingsPageAction(
     }
 }
 
+/** The sheet for [info], open while there is one. */
 @Composable
 private fun SettingsInfoSheet(
-    info: SettingsInfo,
+    info: SettingsInfo?,
     itemCount: Int,
     fullAccess: Boolean,
     photoAccess: Boolean,
@@ -507,8 +494,10 @@ private fun SettingsInfoSheet(
     onPhotos: () -> Unit,
     onLocation: () -> Unit,
 ) {
-    SettingsSheet(stringResource(info.titleRes), onDismiss) {
-        if (info == SettingsInfo.ABOUT) {
+    // While the sheet slides away, it keeps showing what it showed.
+    val shown = rememberLastNonNull(info) ?: return
+    SettingsSheet(info != null, stringResource(shown.titleRes), onDismiss) {
+        if (shown == SettingsInfo.ABOUT) {
             Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME, itemCount), style = MaterialTheme.typography.bodyMedium)
             SettingsInfoText(stringResource(R.string.about_open_source_title), stringResource(R.string.about_open_source_body))
             SettingsInfoText(stringResource(R.string.about_ratings_title), stringResource(R.string.about_ratings_body))
@@ -541,7 +530,7 @@ private fun NavigationBarSettings(model: GalleryViewModel) {
     val names = model.navigationItems.map { stringResource(it.labelRes) }
     SettingsPageAction(stringResource(R.string.settings_navigation), Icons.Outlined.CallToAction, subtitle = names.joinToString(", "),
         tag = "settings-navigation", onClick = { open = true })
-    if (open) SettingsSheet(stringResource(R.string.settings_navigation), onDismiss = { open = false }, tag = "settings-navigation-sheet") {
+    SettingsSheet(open, stringResource(R.string.settings_navigation), onDismiss = { open = false }, tag = "settings-navigation-sheet") {
         Text(stringResource(R.string.navigation_sheet_intro), style = MaterialTheme.typography.bodyMedium)
         var previewIndex by remember { mutableIntStateOf(0) }
         NavigationPill(model.navigationItems, previewIndex.coerceAtMost(model.navigationItems.lastIndex), { previewIndex = it },
@@ -574,12 +563,10 @@ private fun NavigationBarSettings(model: GalleryViewModel) {
     }
 }
 
-/** The bottom sheet a Settings row opens: its title and a close button above [content]. */
+/** The bottom sheet a Settings row opens, while [open]: its title and a close button above [content]. */
 @Composable
-private fun SettingsSheet(title: String, onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+private fun SettingsSheet(open: Boolean, title: String, onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    GallerySheet(open, onDismiss, if (tag != null) Modifier.testTag(tag) else Modifier) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

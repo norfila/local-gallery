@@ -38,6 +38,7 @@ import com.luma.gallery.widget.AlbumWidgetSize
 /** The same preview and controls as Settings / Photos, available from the library header. */
 @Composable
 internal fun PhotoLayoutDialog(
+    open: Boolean,
     columns: Int,
     layout: PhotoLayout,
     roundedCorners: Boolean,
@@ -47,7 +48,7 @@ internal fun PhotoLayoutDialog(
     onDismiss: () -> Unit,
 ) {
     // Pinching changes columns, so the tip is only useful for grid and masonry.
-    ArrangementSheet(R.string.arrangement_title, "photo-layout-sheet", onDismiss, hint = R.string.arrangement_hint.takeIf { layout != PhotoLayout.LIST },
+    ArrangementSheet(open, R.string.arrangement_title, "photo-layout-sheet", onDismiss, hint = R.string.arrangement_hint.takeIf { layout != PhotoLayout.LIST },
         preview = { PhotoArrangementPreview(columns, layout, roundedCorners, Modifier.padding(14.dp)) }) {
         LayoutChoiceRow(layout, onLayout, PhotoLayout.entries)
         if (layout != PhotoLayout.LIST) {
@@ -63,6 +64,7 @@ internal fun PhotoLayoutDialog(
 /** Folder counterpart: grid or list, folders per row and corner style (Masonry has no meaning for folders). */
 @Composable
 internal fun FolderLayoutDialog(
+    open: Boolean,
     columns: Int,
     layout: PhotoLayout,
     roundedCorners: Boolean,
@@ -71,7 +73,7 @@ internal fun FolderLayoutDialog(
     onRoundedCorners: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ArrangementSheet(R.string.folder_arrangement_title, "folder-layout-sheet", onDismiss, hint = null,
+    ArrangementSheet(open, R.string.folder_arrangement_title, "folder-layout-sheet", onDismiss, hint = null,
         preview = { FolderArrangementPreview(columns, layout, roundedCorners, Modifier.padding(14.dp)) }) {
         FolderArrangementControls(columns, layout, roundedCorners, onColumns, onLayout, onRoundedCorners)
     }
@@ -97,9 +99,8 @@ internal fun FolderArrangementControls(
 }
 
 @Composable
-private fun ArrangementSheet(title: Int, tag: String, onDismiss: () -> Unit, hint: Int?, preview: @Composable () -> Unit, controls: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp, modifier = Modifier.testTag(tag)) {
+private fun ArrangementSheet(open: Boolean, title: Int, tag: String, onDismiss: () -> Unit, hint: Int?, preview: @Composable () -> Unit, controls: @Composable ColumnScope.() -> Unit) {
+    GallerySheet(open, onDismiss, Modifier.testTag(tag)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
@@ -200,21 +201,21 @@ private fun SettingsAction(title: String, subtitle: String?, icon: ImageVector, 
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick))
 }
 
+/** What can be done with [album], open while there is one; each action gets the album the sheet shows. */
 @Composable
-internal fun AlbumOptionsSheet(album: Album, onDismiss: () -> Unit, onRename: () -> Unit, onCover: () -> Unit,
-    onFolders: () -> Unit, onWidget: () -> Unit, onDelete: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+internal fun AlbumOptionsSheet(album: Album?, onDismiss: () -> Unit, onRename: (Album) -> Unit, onCover: (Album) -> Unit,
+    onFolders: (Album) -> Unit, onWidget: (Album) -> Unit, onDelete: (Album) -> Unit) {
+    GallerySheet(album, onDismiss) { album ->
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.album_settings_title), style = MaterialTheme.typography.titleLarge)
             Text(album.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
-            SettingsAction(stringResource(R.string.album_rename), null, Icons.Outlined.Edit, onClick = onRename)
-            SettingsAction(stringResource(R.string.album_choose_thumbnail), null, Icons.Outlined.Image, onClick = onCover)
+            SettingsAction(stringResource(R.string.album_rename), null, Icons.Outlined.Edit, onClick = { onRename(album) })
+            SettingsAction(stringResource(R.string.album_choose_thumbnail), null, Icons.Outlined.Image, onClick = { onCover(album) })
             SettingsAction(stringResource(R.string.album_linked_folders), pluralStringResource(R.plurals.folder_count, album.folderKeys.size, album.folderKeys.size),
-                Icons.Outlined.FolderOpen, onClick = onFolders)
-            SettingsAction(stringResource(R.string.album_add_widget), stringResource(R.string.album_add_widget_subtitle), Icons.Outlined.Widgets, onClick = onWidget)
-            SettingsAction(stringResource(R.string.album_delete), stringResource(R.string.album_delete_subtitle), Icons.Outlined.DeleteOutline, destructive = true, onClick = onDelete)
+                Icons.Outlined.FolderOpen, onClick = { onFolders(album) })
+            SettingsAction(stringResource(R.string.album_add_widget), stringResource(R.string.album_add_widget_subtitle), Icons.Outlined.Widgets, onClick = { onWidget(album) })
+            SettingsAction(stringResource(R.string.album_delete), stringResource(R.string.album_delete_subtitle), Icons.Outlined.DeleteOutline, destructive = true, onClick = { onDelete(album) })
         }
     }
 }

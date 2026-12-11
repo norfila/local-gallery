@@ -53,13 +53,27 @@ internal class MediaStoreThumbnailFetcher(
                     throw cancelled
                 }
             }
-            DrawableResult(BitmapDrawable(options.context.resources, bitmap), isSampled = true, dataSource = DataSource.DISK)
+            DrawableResult(BitmapDrawable(options.context.resources, bitmap),
+                isSampled = thumbnailMayHaveMore(bitmap.width, bitmap.height, size.width), dataSource = DataSource.DISK)
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
             // Some providers/devices cannot generate a thumbnail. Returning null lets Coil's
             // normal image/video fetcher decode the original at the requested view size.
             null
         }
+    }
+
+    /**
+     * Whether a larger request could bring a larger thumbnail, which Coil calls sampled. loadThumbnail only scales
+     * down to fit inside its square [bound]; a thumbnail that comes back smaller already has every pixel Android
+     * offers: the original is small, or Android keeps its thumbnails no larger (a panorama's 571 x 171).
+     *
+     * Coil reads a cached image again when it is smaller than its tile and was sampled. Reporting every thumbnail as
+     * sampled made these read again each time a grid was rebuilt, such as on returning from Albums, for the same
+     * pixels: they blinked in one by one while the rest came from memory.
+     */
+    internal companion object {
+        fun thumbnailMayHaveMore(width: Int, height: Int, bound: Int): Boolean = max(width, height) >= bound
     }
 
     class Factory : Fetcher.Factory<Uri> {

@@ -3,8 +3,12 @@ package com.luma.gallery.ui
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.PointF
 import android.graphics.RectF
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,9 +39,9 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SatelliteAlt
+import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,7 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
@@ -91,6 +98,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.luma.gallery.data.Photo
 import kotlinx.coroutines.delay
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -115,10 +124,21 @@ private const val PHOTO_CLUSTERS = "luma-photo-clusters"
 private const val PHOTO_COUNTS = "luma-photo-counts"
 private const val PHOTO_URI = "photo_uri"
 
+/** The full-screen button: its distance from the map's corner and its size. */
+private val MapButtonInset = 14.dp
+private val MapButtonSize = 44.dp
+
+/** The compass below the full-screen button, a little narrower than it. */
+private val MapCompassSize = 36.dp
+
 /**
  * Photo locations come exclusively from photo metadata; device location is never requested. The online map loads
  * only once the user agreed ([onlineMap] true). Until then a placeholder drawn on the device asks first, and no map
  * code runs, so nothing is downloaded.
+ *
+ * A photo opened from the map comes with the photos of its place, [onPhotoGroupClick], so the viewer pages through
+ * those. [viewerPhotoUri] is the photo the viewer shows while it is open: the place's sheet stays open beneath it and
+ * keeps that photo in view.
  */
 @Composable
 fun PhotoMapScreen(
@@ -129,9 +149,12 @@ fun PhotoMapScreen(
     onlineMap: Boolean?,
     onOnlineMapChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onPhotoGroupClick: ((Photo, List<Photo>) -> Unit)? = null,
+    viewerPhotoUri: String? = null,
 ) {
-    if (onlineMap == true) OnlineMap(photos, hasLocationPermission, onRequestLocationPermission, onPhotoClick,
-        onTurnOff = { onOnlineMapChange(false) }, modifier = modifier)
+    if (onlineMap == true) OnlineMap(photos, hasLocationPermission, onRequestLocationPermission,
+        onPhotoClick = { photo, place -> onPhotoGroupClick?.invoke(photo, place) ?: onPhotoClick(photo) },
+        viewerPhotoUri = viewerPhotoUri, onTurnOff = { onOnlineMapChange(false) }, modifier = modifier)
     else MapConsent(asked = onlineMap == false, onAllow = { onOnlineMapChange(true) }, onDecline = { onOnlineMapChange(false) },
         modifier = modifier)
 }
@@ -142,7 +165,8 @@ private fun OnlineMap(
     photos: List<Photo>,
     hasLocationPermission: Boolean,
     onRequestLocationPermission: () -> Unit,
-    onPhotoClick: (Photo) -> Unit,
+    onPhotoClick: (Photo, List<Photo>) -> Unit,
+    viewerPhotoUri: String?,
     onTurnOff: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -260,44 +284,71 @@ private fun OnlineMap(
                 readyMap.uiSettings.apply {
                     isLogoEnabled = false
                     isAttributionEnabled = false // Clickable attribution is below the map controls.
+                    // MapLibre's compass is 48 dp, wider than the full-screen button above it.
+                    compassImage?.let { image ->
+                        val size = (MapCompassSize.value * density).roundToInt()
+                        setCompassImage(LayerDrawable(arrayOf(image)).apply { setLayerSize(0, size, size) })
+                    }
                 }
                 val firstPhoto = currentPhotos.values.firstOrNull()
                 val initialTarget = firstPhoto?.let { LatLng(it.latitude!!, it.longitude!!) } ?: LatLng(0.0, 0.0)
                 // Avoid downloading a world of labels before framing a local photo collection.
                 readyMap.moveCamera(CameraUpdateFactory.newLatLngZoom(initialTarget, if (firstPhoto == null) 1.0 else 12.0))
-                clickListener = MapLibreMap.OnMapClickListener { location ->
-                    val activeStyle = readyMap.style
-                    if (activeStyle?.getSource(PHOTO_SOURCE) == null) {
-                        false
+                // The photos under a point of the map view, all of a cluster's; opens them. False when there are none.
+                fun openPhotosAt(screen: PointF): Boolean {
+                    val activeStyle = readyMap.style ?: return false
+                    if (activeStyle.getSource(PHOTO_SOURCE) == null) return false
+                    val radius = 20 * density
+                    val hits = readyMap.queryRenderedFeatures(
+                        RectF(screen.x - radius, screen.y - radius, screen.x + radius, screen.y + radius),
+                        PHOTO_POINTS, PHOTO_CLUSTERS,
+                    )
+                    val cluster = hits.firstOrNull { it.hasProperty("cluster_id") }
+                    val tappedUris = if (cluster != null) {
+                        // At the maximum zoom, coincident photos still open as a browsable group.
+                        val source = activeStyle.getSourceAs<GeoJsonSource>(PHOTO_SOURCE)
+                        val count = cluster.getNumberProperty("point_count").toLong()
+                        source?.getClusterLeaves(cluster, count, 0)?.features().orEmpty()
+                            .mapNotNull { it.getStringProperty(PHOTO_URI) }
                     } else {
-                        val screen = readyMap.projection.toScreenLocation(location)
-                        val radius = 20 * density
-                        val hits = readyMap.queryRenderedFeatures(
-                            RectF(screen.x - radius, screen.y - radius, screen.x + radius, screen.y + radius),
-                            PHOTO_POINTS, PHOTO_CLUSTERS,
-                        )
-                        val cluster = hits.firstOrNull { it.hasProperty("cluster_id") }
-                        val tappedUris = if (cluster != null) {
-                            // At the maximum zoom, coincident photos still open as a browsable group.
-                            val source = activeStyle.getSourceAs<GeoJsonSource>(PHOTO_SOURCE)
-                            val count = cluster.getNumberProperty("point_count").toLong()
-                            source?.getClusterLeaves(cluster, count, 0)?.features().orEmpty()
-                                .mapNotNull { it.getStringProperty(PHOTO_URI) }
-                        } else {
-                            hits.mapNotNull { if (it.hasProperty(PHOTO_URI)) it.getStringProperty(PHOTO_URI) else null }
-                        }.distinct().filter { it in currentPhotos }
-                        when (tappedUris.size) {
-                            0 -> false
-                            1 -> {
-                                currentPhotos[tappedUris.first()]?.let(currentOnPhotoClick)
-                                true
-                            }
-                            else -> {
-                                selectedUris = tappedUris
-                                true
-                            }
-                        }
+                        hits.mapNotNull { if (it.hasProperty(PHOTO_URI)) it.getStringProperty(PHOTO_URI) else null }
+                    }.distinct().filter { it in currentPhotos }
+                    when (tappedUris.size) {
+                        0 -> return false
+                        1 -> currentPhotos[tappedUris.first()]?.let { currentOnPhotoClick(it, listOf(it)) }
+                        else -> selectedUris = tappedUris
                     }
+                    return true
+                }
+                // MapLibre reports a tap only once it cannot become a double tap, 0.3 s after the finger lifts. A tap
+                // on a photo is answered as the finger lifts instead, and MapLibre's later report of it is skipped.
+                val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+                var tapStart: PointF? = null
+                var tapStartTime = 0L
+                var tapAnswered = false
+                mapView.setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            tapStart = PointF(event.x, event.y)
+                            tapStartTime = event.eventTime
+                            tapAnswered = false
+                        }
+                        MotionEvent.ACTION_MOVE -> tapStart?.let { start ->
+                            if (hypot(event.x - start.x, event.y - start.y) > touchSlop) tapStart = null
+                        }
+                        MotionEvent.ACTION_UP -> if (tapStart != null &&
+                            event.eventTime - tapStartTime < ViewConfiguration.getLongPressTimeout()) {
+                            tapAnswered = openPhotosAt(PointF(event.x, event.y))
+                        }
+                        MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> tapStart = null
+                    }
+                    false
+                }
+                clickListener = MapLibreMap.OnMapClickListener { location ->
+                    if (tapAnswered) {
+                        tapAnswered = false
+                        true
+                    } else openPhotosAt(readyMap.projection.toScreenLocation(location))
                 }
                 readyMap.addOnMapClickListener(clickListener!!)
                 map = readyMap
@@ -309,6 +360,7 @@ private fun OnlineMap(
             mapView.removeOnDidFailLoadingMapListener(failureListener)
             mapView.removeOnDidFinishRenderingMapListener(renderListener)
             clickListener?.let { map?.removeOnMapClickListener(it) }
+            mapView.setOnTouchListener(null)
             synchronize(Lifecycle.State.CREATED)
             destroyed = true
             mapView.onDestroy()
@@ -362,10 +414,11 @@ private fun OnlineMap(
     val insetTop = if (maximized) safeDrawing.getTop(composeDensity) else 0
     val insetLeft = if (maximized) safeDrawing.getLeft(composeDensity, layoutDirection) else 0
     val insetRight = if (maximized) safeDrawing.getRight(composeDensity, layoutDirection) else 0
-    // The compass (shown once the map is turned) sits below the full-screen button instead of under it.
+    // The compass (shown once the map is turned) sits below the full-screen button, centred on it.
     LaunchedEffect(map, insetTop, insetLeft, insetRight) {
-        val margin = (16 * density).toInt()
-        map?.uiSettings?.setCompassMargins(insetLeft + margin, insetTop + ((14 + 44 + 8) * density).toInt(), insetRight + margin, 0)
+        val side = ((MapButtonInset + (MapButtonSize - MapCompassSize) / 2).value * density).roundToInt()
+        val top = ((MapButtonInset + MapButtonSize + 8.dp).value * density).roundToInt()
+        map?.uiSettings?.setCompassMargins(insetLeft + side, insetTop + top, insetRight + side, 0)
     }
     val edgeInsets = if (maximized) Modifier.windowInsetsPadding(safeDrawing) else Modifier
     // The question before loading already explained the map; the shield button reopens it and turns the map off.
@@ -391,7 +444,7 @@ private fun OnlineMap(
             FilledTonalIconButton(
                 onClick = { maximized = !maximized },
                 modifier = Modifier.align(Alignment.TopEnd).then(edgeInsets)
-                    .padding(14.dp).size(44.dp).testTag("map-maximize"),
+                    .padding(MapButtonInset).size(MapButtonSize).testTag("map-maximize"),
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Icon(
@@ -470,7 +523,7 @@ private fun OnlineMap(
                                 enabled = map != null && locatedPhotos.isNotEmpty(),
                                 modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp),
                             ) {
-                                Icon(Icons.Outlined.MyLocation, stringResource(R.string.map_fit), Modifier.size(21.dp))
+                                Icon(Icons.Outlined.ZoomOutMap, stringResource(R.string.map_fit), Modifier.size(21.dp))
                             }
                             FilledTonalIconButton(
                                 onClick = { privacyNoteVisible = !privacyNoteVisible },
@@ -507,36 +560,52 @@ private fun OnlineMap(
     }
 
     val selectedPhotos = selectedUris.mapNotNull { currentPhotos[it] }
-    if (selectedPhotos.isNotEmpty()) {
-        ModalBottomSheet(onDismissRequest = { selectedUris = emptyList() }) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.map_place_title), style = MaterialTheme.typography.titleLarge)
-                    Text(pluralStringResource(R.plurals.map_place_count, selectedPhotos.size, selectedPhotos.size), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { selectedUris = emptyList() }) { Icon(Icons.Outlined.Close, stringResource(R.string.map_place_close)) }
+    // While the sheet slides away it keeps the photos it showed. A photo opened from it opens the viewer on top, which
+    // pages through this place; the sheet stays as it was beneath, so Back returns to it.
+    GallerySheet(selectedPhotos.ifEmpty { null }, onDismiss = { selectedUris = emptyList() }, skipPartiallyExpanded = false,
+        containerColor = BottomSheetDefaults.ContainerColor) { shownPhotos ->
+        val grid = remember(shownPhotos.map { it.uri }) { LazyGridState() }
+        // How much of the grid is on screen: at half height the lower part of the sheet, and of the grid with it, lies
+        // below the screen's edge.
+        val gridOnScreen = remember { mutableIntStateOf(Int.MAX_VALUE) }
+        // The photo paged to in the viewer is in view when the viewer closes.
+        LaunchedEffect(viewerPhotoUri) {
+            val index = shownPhotos.indexOfFirst { it.uri == viewerPhotoUri }
+            if (index < 0) return@LaunchedEffect
+            val layout = grid.layoutInfo
+            val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+            val end = minOf(layout.viewportEndOffset, gridOnScreen.intValue)
+            if (item == null || item.offset.y < 0 || item.offset.y + item.size.height > end) grid.scrollToItem(index)
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.map_place_title), style = MaterialTheme.typography.titleLarge)
+                Text(pluralStringResource(R.plurals.map_place_count, shownPhotos.size, shownPhotos.size), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(110.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(selectedPhotos, key = { it.uri }) { photo ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .clickable { selectedUris = emptyList(); currentOnPhotoClick(photo) },
-                    ) {
-                        AsyncImage(model = photo.uri, contentDescription = photo.name, contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize())
-                        if (photo.rating > 0) {
-                            Text("★ ${photo.rating}", color = Color.White, fontSize = 11.sp,
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                                    .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.65f))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp))
-                        }
+            IconButton(onClick = { selectedUris = emptyList() }) { Icon(Icons.Outlined.Close, stringResource(R.string.map_place_close)) }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(110.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).padding(16.dp)
+                .onGloballyPositioned { gridOnScreen.intValue = it.boundsInWindow().height.roundToInt() },
+            state = grid,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(shownPhotos, key = { it.uri }) { photo ->
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .clickable { currentOnPhotoClick(photo, shownPhotos) },
+                ) {
+                    AsyncImage(model = photo.uri, contentDescription = photo.name, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize())
+                    if (photo.rating > 0) {
+                        Text("★ ${photo.rating}", color = Color.White, fontSize = 11.sp,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.65f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp))
                     }
                 }
             }

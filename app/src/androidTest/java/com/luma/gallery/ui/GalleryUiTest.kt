@@ -592,7 +592,13 @@ class GalleryUiTest {
     }
 
     private fun leaveSettings() {
-        androidx.test.espresso.Espresso.pressBack()
+        // Failed twice in full runs (no window with focus for Back after the favorites sheet closed), never alone: the
+        // failure names the windows and the one with focus.
+        try {
+            androidx.test.espresso.Espresso.pressBack()
+        } catch (failure: RuntimeException) {
+            throw AssertionError("No window took Back. ${windowFocus()}", failure)
+        }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-coast.jpg").fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -604,6 +610,10 @@ class GalleryUiTest {
     private fun waitThroughAndroidScreen(matcher: SemanticsMatcher) = compose.waitUntil(15_000) {
         runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
     }
+
+    /** The windows on screen and the one with focus, as the window manager sees them. */
+    private fun windowFocus() = shell("dumpsys window").lines()
+        .filter { "mCurrentFocus" in it || "mFocusedApp" in it || "Window #" in it }.joinToString(" / ") { it.trim() }
 
     private fun shell(command: String): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)

@@ -157,10 +157,10 @@ internal fun NavigationPill(
         val transition = updateTransition(bubbleIndex, label = "navigation morph")
         val left by transition.animateDp(transitionSpec = {
             spring(dampingRatio = 0.82f, stiffness = if (targetState < initialState) 600f else 240f)
-        }, label = "trailing and leading left edge") { cell * it + 2.dp }
+        }, label = "trailing and leading left edge") { cell * it }
         val right by transition.animateDp(transitionSpec = {
             spring(dampingRatio = 0.82f, stiffness = if (targetState > initialState) 600f else 240f)
-        }, label = "trailing and leading right edge") { cell * (it + 1) - 2.dp }
+        }, label = "trailing and leading right edge") { cell * (it + 1) }
         Box(Modifier.offset(x = left).width((right - left).coerceAtLeast(40.dp)).fillMaxHeight()
             .graphicsLayer { alpha = bubbleAlpha }
             .clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).testTag("navigation-selection"))

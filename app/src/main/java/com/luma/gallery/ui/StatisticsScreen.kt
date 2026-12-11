@@ -42,8 +42,6 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,7 +113,7 @@ fun StatisticsScreen(
     onSectionShown: (StatisticsSection, Boolean) -> Unit = { _, _ -> },
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
-    if (choosing) StatisticsSectionsSheet(sections, onSectionShown, onDismiss = { choosing = false })
+    StatisticsSectionsSheet(choosing, sections, onSectionShown, onDismiss = { choosing = false })
     val context = LocalContext.current.applicationContext
     val resolver = remember(context) { CountryResolver(context) }
     val stats by produceState<LibraryStats?>(null, photos, hasLocationPermission) {
@@ -221,9 +219,8 @@ fun StatisticsScreen(
 /** Switches for the cards below the overview: general ones first, then the photography details. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun StatisticsSectionsSheet(sections: Set<StatisticsSection>, onSectionShown: (StatisticsSection, Boolean) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp, modifier = Modifier.testTag("statistics-sections-sheet")) {
+private fun StatisticsSectionsSheet(open: Boolean, sections: Set<StatisticsSection>, onSectionShown: (StatisticsSection, Boolean) -> Unit, onDismiss: () -> Unit) {
+    GallerySheet(open, onDismiss, Modifier.testTag("statistics-sections-sheet")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             Text(stringResource(R.string.stats_choose_sections), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))

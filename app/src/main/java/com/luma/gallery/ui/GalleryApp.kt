@@ -150,6 +150,8 @@ fun GalleryApp(
     var moveNote by remember { mutableStateOf<MoveNote?>(null) }
     var editedPhoto by remember { mutableStateOf<Photo?>(null) }
     var viewerUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    // The photo the viewer shows now, after paging; the map keeps it in view in the place it was opened from.
+    var viewerShownUri by remember { mutableStateOf<String?>(null) }
     var externalAlbumNotice by remember { mutableStateOf(false) }
     var binOpen by rememberSaveable { mutableStateOf(false) }
     var folderLayoutOpen by remember { mutableStateOf(false) }
@@ -266,7 +268,7 @@ fun GalleryApp(
     // (always the standard height) while it takes the bar's place.
     val barClearance = if (selected.isNotEmpty()) navigationBarClearance(NavigationSize.MEDIUM, labels = true)
         else navigationBarClearance(model.navigationSize, model.navigationLabels)
-    fun showPhoto(photo: Photo) { libraryMenuOpen = false; focus.clearFocus(); keyboard?.hide(); viewerUris = filtered.map { it.uri }; viewerUri = photo.uri }
+    fun showPhoto(photo: Photo) { libraryMenuOpen = false; focus.clearFocus(); keyboard?.hide(); viewerUris = filtered.map { it.uri }; viewerShownUri = null; viewerUri = photo.uri }
     BackHandler(!drawer.isOpen && (selected.isNotEmpty() || album != null || selectedFolderKey != null)) {
         if (selected.isNotEmpty()) selected = emptySet() else { selectedAlbumId = null; selectedFolderKey = null; query = PhotoQuery() }
     }
@@ -502,7 +504,9 @@ fun GalleryApp(
                         layout = model.folderLayout, roundedCorners = model.roundedFolderCorners, bottomContentPadding = barClearance + 18.dp + systemBottom)
                 } else if (tab == Destination.PLACES) {
                     PhotoMapScreen(filtered, hasLocationAccess, onRequestLocation, ::showPhoto, model.onlineMap, model::changeOnlineMap,
-                        Modifier.weight(1f).padding(start = 22.dp, top = 14.dp, end = 22.dp, bottom = barClearance + 6.dp + systemBottom))
+                        Modifier.weight(1f).padding(start = 22.dp, top = 14.dp, end = 22.dp, bottom = barClearance + 6.dp + systemBottom),
+                        onPhotoGroupClick = { photo, place -> showPhoto(photo); viewerUris = place.map { it.uri } },
+                        viewerPhotoUri = viewerUri?.let { viewerShownUri ?: it })
                 } else {
                     if (filtered.isEmpty()) {
                         if (listingPending && base.isEmpty()) Unit
@@ -626,16 +630,16 @@ fun GalleryApp(
     if (settingsOpen) GallerySettingsPage(model, hasFullPhotoAccess, hasPhotoAccess, hasLocationAccess, hasAllFilesAccess, snackbar,
         onScan = model::rescan,
         onPhotos = onRequestPhotos, onLocation = onRequestLocation, onDismiss = { settingsOpen = false })
-    if (folderLayoutOpen) FolderLayoutDialog(model.folderColumns, model.folderLayout, model.roundedFolderCorners, model::changeFolderColumns,
+    FolderLayoutDialog(folderLayoutOpen, model.folderColumns, model.folderLayout, model.roundedFolderCorners, model::changeFolderColumns,
         model::changeFolderLayout, model::changeRoundedFolderCorners) { folderLayoutOpen = false }
-    if (hiddenAccessOpen) HiddenAccessSheet(model, hasAllFilesAccess) { hiddenAccessOpen = false }
+    HiddenAccessSheet(hiddenAccessOpen, model, hasAllFilesAccess) { hiddenAccessOpen = false }
     if (folderInfoOpen) selectedFolderKey?.let { key -> FolderInfoDialog(key, base) { folderInfoOpen = false } }
-    if (layoutOpen) PhotoLayoutDialog(model.photoColumns, model.photoLayout, model.roundedPhotoCorners, model::changePhotoColumns,
+    PhotoLayoutDialog(layoutOpen, model.photoColumns, model.photoLayout, model.roundedPhotoCorners, model::changePhotoColumns,
         model::changePhotoLayout, model::changeRoundedPhotoCorners) { layoutOpen = false }
-    albumOptions?.let { changing -> AlbumOptionsSheet(changing, onDismiss = { albumOptions = null },
-        onRename = { albumOptions = null; renameAlbum = changing }, onCover = { albumOptions = null; coverAlbum = changing },
-        onFolders = { albumOptions = null; folderAlbum = changing }, onWidget = { albumOptions = null; widgetAlbum = changing },
-        onDelete = { albumOptions = null; deleteAlbum = changing }) }
+    AlbumOptionsSheet(albumOptions, onDismiss = { albumOptions = null },
+        onRename = { albumOptions = null; renameAlbum = it }, onCover = { albumOptions = null; coverAlbum = it },
+        onFolders = { albumOptions = null; folderAlbum = it }, onWidget = { albumOptions = null; widgetAlbum = it },
+        onDelete = { albumOptions = null; deleteAlbum = it })
     widgetAlbum?.let { target -> WidgetSizeDialog(onDismiss = { widgetAlbum = null }, onChoose = { size ->
         widgetAlbum = null
         if (!AlbumWidgetProvider.pinAlbum(context, target.id, size)) scope.launch { snackbar.showSnackbar(resources.getString(R.string.widget_pin_manually, size.label)) }
@@ -689,7 +693,8 @@ fun GalleryApp(
             onEdit = { editingPhoto = it }, onMove = { movingPhotos = listOf(it) }, onDelete = { deletePhotos(listOf(it)) },
             onFavorite = { markFavorite(listOf(it), !it.favorite) },
             // A photo opened from another app that is not in the library has no place for a heart.
-            canFavorite = { it.uri in libraryUris })
+            canFavorite = { it.uri in libraryUris },
+            onPhotoShown = { viewerShownUri = it.uri })
     }
     editingPhoto?.let { original ->
         PhotoEditor(original, onDismiss = { editingPhoto = null }, onSaved = { savedUri ->

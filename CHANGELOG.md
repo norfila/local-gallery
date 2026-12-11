@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.24.1] - 2026-12-11
+
+### Fixed
+- Sheets (Settings, layouts, album options, statistics sections, places on the map):
+  - A sheet that nearly fills the screen no longer jumps while you drag it.
+  - Scrolling a sheet's list back to the top no longer closes the sheet; a new swipe down does.
+  - The dark shade behind a sheet leaves together with it instead of lingering for half a second.
+  - A tap right after a sheet closes reaches the page. Before, taps were lost for up to half a second, so a Settings row sometimes did not open again.
+  - A sheet can be swiped away while it is still opening, and after a swipe it leaves as quickly as with the close button or Back.
+- Menus (Start page, Language, sort order, filter comparison) open again at once after they close.
+- Thumbnails no longer load again when you come back to the library, for example from Albums.
+- Map:
+  - A tap on a photo bubble or pin opens it about a quarter of a second sooner. A double tap on one opens it too, instead of zooming; elsewhere a double tap still zooms.
+  - A photo opened from a bubble pages only through that place's photos, and Back returns to the bubble's sheet as you left it, scrolled to the last photo you looked at.
+
+### Changed
+- Map: the compass is smaller and sits centered below the full-screen button. The button that fits all photo locations shows four arrows instead of a crosshair, which looked like "my location".
+- Menus have the same small gap around their entries on all sides, with corners to match. The selection bubble in the navigation bar has the same gap to the bar's edge on all sides.
+
 ## [0.24.0] - 2026-12-08
 
 ### Added
