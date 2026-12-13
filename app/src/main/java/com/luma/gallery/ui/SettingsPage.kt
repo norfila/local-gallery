@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -84,7 +83,7 @@ internal fun GallerySettingsPage(
     fun openLink(url: String) {
         runCatching { uriHandler.openUri(url) }.onFailure { scope.launch { snackbar.showSnackbar(noBrowser) } }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
         val view = LocalView.current
         val dark = LocalGalleryDarkTheme.current
         SideEffect {
@@ -126,7 +125,7 @@ internal fun GallerySettingsPage(
                         // the change can be seen; Settings keeps what applies to the whole app.
                         SettingsSection(stringResource(R.string.settings_appearance)) {
                             AppearanceSection(model.themeMode, model.colorPalette, model.pureBlack, model::changeThemeMode, model::changeColorPalette,
-                                model::changePureBlack)
+                                model::changePureBlack, model.animations, model::changeAnimations, model.sharpZoom, model::changeSharpZoom)
                         }
                         SettingsSection(stringResource(R.string.settings_section_library)) {
                             ScanLibrarySettings(model, onScan)
@@ -530,7 +529,9 @@ private fun NavigationBarSettings(model: GalleryViewModel) {
     val names = model.navigationItems.map { stringResource(it.labelRes) }
     SettingsPageAction(stringResource(R.string.settings_navigation), Icons.Outlined.CallToAction, subtitle = names.joinToString(", "),
         tag = "settings-navigation", onClick = { open = true })
-    SettingsSheet(open, stringResource(R.string.settings_navigation), onDismiss = { open = false }, tag = "settings-navigation-sheet") {
+    // Nearly as tall as the screen: it reaches the top, so no strip of Settings with its title cut off shows above it.
+    SettingsSheet(open, stringResource(R.string.settings_navigation), onDismiss = { open = false }, tag = "settings-navigation-sheet",
+        fillHeight = true) {
         Text(stringResource(R.string.navigation_sheet_intro), style = MaterialTheme.typography.bodyMedium)
         var previewIndex by remember { mutableIntStateOf(0) }
         NavigationPill(model.navigationItems, previewIndex.coerceAtMost(model.navigationItems.lastIndex), { previewIndex = it },
@@ -563,11 +564,23 @@ private fun NavigationBarSettings(model: GalleryViewModel) {
     }
 }
 
-/** The bottom sheet a Settings row opens, while [open]: its title and a close button above [content]. */
+/**
+ * The bottom sheet a Settings row opens, while [open]: its title and a close button above [content]. With [fillHeight]
+ * it reaches up to the status bar, with any room left over below the content: for content that nearly fills the
+ * screen, which would otherwise leave a strip of Settings above the sheet with its title cut off.
+ */
 @Composable
-private fun SettingsSheet(open: Boolean, title: String, onDismiss: () -> Unit, tag: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsSheet(
+    open: Boolean,
+    title: String,
+    onDismiss: () -> Unit,
+    tag: String? = null,
+    fillHeight: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     GallerySheet(open, onDismiss, if (tag != null) Modifier.testTag(tag) else Modifier) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 16.dp, bottom = 24.dp),
+        Column(Modifier.fillMaxWidth().then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+            .verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)

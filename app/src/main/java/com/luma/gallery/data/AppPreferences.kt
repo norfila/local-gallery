@@ -99,6 +99,12 @@ class AppPreferences(context: Context) {
     /** Labels under the bar's icons; without them the bar is lower. */
     fun navigationLabels(): Boolean = runCatching { preferences.getBoolean("navigation_labels", true) }.getOrDefault(true)
     fun setNavigationLabels(labels: Boolean) { preferences.edit().putBoolean("navigation_labels", labels).apply() }
+    /** Animations in the app; off, everything appears at once. On, Android's own animation speed applies. */
+    fun animations(): Boolean = runCatching { preferences.getBoolean("animations", true) }.getOrDefault(true)
+    fun setAnimations(animations: Boolean) { preferences.edit().putBoolean("animations", animations).apply() }
+    /** Sharp zoom in the photo viewer: zoomed in, the part on screen is read from the file at full detail. */
+    fun sharpZoom(): Boolean = runCatching { preferences.getBoolean("sharp_zoom", true) }.getOrDefault(true)
+    fun setSharpZoom(sharp: Boolean) { preferences.edit().putBoolean("sharp_zoom", sharp).apply() }
     fun navigationSize(): NavigationSize = runCatching {
         NavigationSize.valueOf(preferences.getString("navigation_size", null) ?: NavigationSize.MEDIUM.name)
     }.getOrDefault(NavigationSize.MEDIUM)

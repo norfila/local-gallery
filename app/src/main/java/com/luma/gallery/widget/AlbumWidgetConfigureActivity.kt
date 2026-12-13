@@ -65,7 +65,8 @@ class AlbumWidgetConfigureActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            GalleryTheme(AppPreferences(this).themeMode(), AppPreferences(this).colorPalette(), AppPreferences(this).pureBlack()) {
+            GalleryTheme(AppPreferences(this).themeMode(), AppPreferences(this).colorPalette(), AppPreferences(this).pureBlack(),
+                animations = AppPreferences(this).animations()) {
                 var albums by remember { mutableStateOf<List<Album>?>(null) }
                 var library by remember { mutableStateOf<List<Photo>>(emptyList()) }
                 var failed by remember { mutableStateOf(false) }

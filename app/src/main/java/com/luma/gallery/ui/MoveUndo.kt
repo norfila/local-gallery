@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.luma.gallery.data.Photo
@@ -49,7 +48,7 @@ internal fun moveOrigins(photos: List<Photo>): Map<String, List<Photo>> = photos
 internal fun ActionNote(message: String, action: String, onAction: () -> Unit, onDismiss: () -> Unit, seconds: Int = 7, bottom: Dp = 100.dp) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(message) { delay(seconds * 1000L); currentOnDismiss() }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.apply {

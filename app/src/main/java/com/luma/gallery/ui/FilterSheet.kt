@@ -38,7 +38,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.luma.gallery.data.*
 import java.time.Instant
@@ -251,7 +250,7 @@ internal fun MetadataCriterionDialog(target: FilterTarget, query: PhotoQuery, ph
     }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * .9f).dp
     val resources = LocalResources.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(14.dp), contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = maxHeight).testTag("filter-editor"), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface) {
                 Column {

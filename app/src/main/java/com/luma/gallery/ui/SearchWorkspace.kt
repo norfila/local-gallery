@@ -41,7 +41,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -120,7 +119,7 @@ internal fun GallerySearchWorkspace(
         else onQuery(query.addFilterCriteria(favorite.query))
     } }
 
-    Dialog(
+    GalleryDialog(
         onDismissRequest = { back() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
@@ -197,7 +196,7 @@ internal fun GallerySearchWorkspace(
         if (manageFavorites) SearchFavoriteManager(favorites, { manageFavorites = false; applyFavorite(it) }, { manageFavorites = false; favoriteDraft = it.query }, onRemoveFavorite, { manageFavorites = false })
         conflictingFavorite?.let { favorite ->
             val conflicts = query.filterConflicts(favorite.query).map { conflictLabel(it) }.joinToString(" & ")
-            AlertDialog(onDismissRequest = { conflictingFavorite = null }, title = { Text(stringResource(R.string.search_replace_title, conflicts)) }, containerColor = colors.surface,
+            GalleryAlertDialog(onDismissRequest = { conflictingFavorite = null }, title = { Text(stringResource(R.string.search_replace_title, conflicts)) }, containerColor = colors.surface,
                 text = { Text(stringResource(R.string.search_replace_message, favorite.name, conflicts)) },
                 confirmButton = { TextButton(onClick = { onQuery(query.addFilterCriteria(favorite.query, replaceConflicts = true)); conflictingFavorite = null }) { Text(stringResource(R.string.search_replace)) } },
                 dismissButton = { TextButton(onClick = { conflictingFavorite = null }) { Text(stringResource(R.string.action_cancel)) } })
@@ -289,7 +288,7 @@ private fun CommonFilterCategory(label: String, icon: ImageVector, modifier: Mod
 private fun SearchFavoriteNameDialog(query: PhotoQuery, existing: FavoriteFilter?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     val resources = LocalResources.current
     var name by remember(query.filterKey()) { mutableStateOf(existing?.name ?: query.filterDescription(resources).take(48)) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(if (existing == null) R.string.favorite_save_title else R.string.favorite_edit_title)) }, containerColor = MaterialTheme.colorScheme.surface,
+    GalleryAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(if (existing == null) R.string.favorite_save_title else R.string.favorite_edit_title)) }, containerColor = MaterialTheme.colorScheme.surface,
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val n = query.activeFilterCount()
             Text(pluralStringResource(R.plurals.filters_selected, n, n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -302,7 +301,7 @@ private fun SearchFavoriteNameDialog(query: PhotoQuery, existing: FavoriteFilter
 @Composable
 private fun SearchFavoriteManager(favorites: List<FavoriteFilter>, onApply: (FavoriteFilter) -> Unit, onEdit: (FavoriteFilter) -> Unit, onRemove: (Long) -> Unit, onDismiss: () -> Unit) {
     val resources = LocalResources.current
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.search_favorites)) }, containerColor = MaterialTheme.colorScheme.surface,
+    GalleryAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.search_favorites)) }, containerColor = MaterialTheme.colorScheme.surface,
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             if (favorites.isEmpty()) Text(stringResource(R.string.search_favorites_dialog_empty))
             favorites.forEach { favorite ->

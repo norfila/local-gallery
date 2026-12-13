@@ -19,6 +19,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -69,7 +72,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.luma.gallery.GalleryViewModel
@@ -81,6 +83,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.luma.gallery.image.rememberThumbnailRequest
 import com.luma.gallery.widget.AlbumWidgetProvider
 import com.luma.gallery.widget.AlbumWidgetSize
 
@@ -152,6 +155,9 @@ fun GalleryApp(
     var viewerUris by remember { mutableStateOf<List<String>>(emptyList()) }
     // The photo the viewer shows now, after paging; the map keeps it in view in the place it was opened from.
     var viewerShownUri by remember { mutableStateOf<String?>(null) }
+    // Counts the photos opened from a page. Each gets a viewer of its own, so that one tapped while the photo before
+    // it is still on its way out is not closed along with that one.
+    var viewerOpenings by remember { mutableIntStateOf(0) }
     var externalAlbumNotice by remember { mutableStateOf(false) }
     var binOpen by rememberSaveable { mutableStateOf(false) }
     var folderLayoutOpen by remember { mutableStateOf(false) }
@@ -268,7 +274,7 @@ fun GalleryApp(
     // (always the standard height) while it takes the bar's place.
     val barClearance = if (selected.isNotEmpty()) navigationBarClearance(NavigationSize.MEDIUM, labels = true)
         else navigationBarClearance(model.navigationSize, model.navigationLabels)
-    fun showPhoto(photo: Photo) { libraryMenuOpen = false; focus.clearFocus(); keyboard?.hide(); viewerUris = filtered.map { it.uri }; viewerShownUri = null; viewerUri = photo.uri }
+    fun showPhoto(photo: Photo) { libraryMenuOpen = false; focus.clearFocus(); keyboard?.hide(); viewerUris = filtered.map { it.uri }; viewerShownUri = null; viewerOpenings++; viewerUri = photo.uri }
     BackHandler(!drawer.isOpen && (selected.isNotEmpty() || album != null || selectedFolderKey != null)) {
         if (selected.isNotEmpty()) selected = emptySet() else { selectedAlbumId = null; selectedFolderKey = null; query = PhotoQuery() }
     }
@@ -356,9 +362,13 @@ fun GalleryApp(
         query = earlier
     }
     LaunchedEffect(model.showHiddenMedia) { if (!model.showHiddenMedia && hiddenPageOpen) navigate(Destination.LIBRARY) }
+    // While the drawer slides open, its drag takes a new touch as catching the drawer and keeps it from the items, so a
+    // quick tap on an item did nothing. The drag is off until the drawer is open; such a tap then reaches the item.
+    // (Meanwhile a tap on the page beside the drawer closes it; see the Box around the Scaffold.)
+    val drawerOpening by remember { derivedStateOf { drawer.isAnimationRunning && drawer.targetValue == DrawerValue.Open } }
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = viewerUri == null && (drawer.isOpen || tab != Destination.PLACES),
+        gesturesEnabled = !drawerOpening && viewerUri == null && (drawer.isOpen || tab != Destination.PLACES),
         drawerContent = {
             ModalDrawerSheet(Modifier.widthIn(max = 320.dp).testTag("navigation-drawer")
                 .then(if (drawer.isClosed) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -378,21 +388,40 @@ fun GalleryApp(
                 if (model.showHiddenMedia) DrawerLink(stringResource(R.string.hidden_title), Icons.Outlined.VisibilityOff, hiddenView) {
                     navigate(Destination.LIBRARY, hidden = true)
                 }
+                // Bin and Settings open with the tap and the drawer closes behind them, as for the pages above; waiting
+                // for the drawer to close first kept them about a quarter of a second behind the tap.
                 if (MediaBin.supported) DrawerLink(stringResource(R.string.bin_title), Icons.Outlined.DeleteOutline, false) {
                     libraryMenuOpen = false
-                    scope.launch { drawer.close(); binOpen = true }
+                    binOpen = true
+                    scope.launch { drawer.close() }
                 }
                 HorizontalDivider(Modifier.padding(16.dp))
                 DrawerLink(stringResource(R.string.nav_settings), Icons.Outlined.Settings, false) {
                     libraryMenuOpen = false
-                    scope.launch { drawer.close(); settingsOpen = true }
+                    settingsOpen = true
+                    scope.launch { drawer.close() }
                 }
               }
             }
         },
     ) {
       val appearanceState = stringResource(if (dark) R.string.appearance_dark_state else R.string.appearance_light_state)
-      Box(Modifier.fillMaxSize()) {
+      // While the drawer slides open, a tap beside it would reach the page underneath: the drawer's dimmed area only
+      // takes taps once the drawer is open. Until then the page ignores touches, and a tap on it closes the drawer,
+      // as a tap there does once the drawer is open.
+      Box(Modifier.fillMaxSize().then(if (drawerOpening) Modifier.pointerInput(Unit) {
+          awaitEachGesture {
+              val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+              down.consume()
+              var tap = true
+              do {
+                  val event = awaitPointerEvent(PointerEventPass.Initial)
+                  event.changes.forEach { it.consume() }
+                  if (event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) tap = false
+              } while (event.changes.any { it.pressed })
+              if (tap) scope.launch { drawer.close() }
+          }
+      } else Modifier)) {
       Scaffold(
         modifier = Modifier.testTag("gallery-shell").semantics { stateDescription = appearanceState }
             .then(if (libraryMenuOpen) Modifier.clearAndSetSemantics {} else Modifier),
@@ -612,7 +641,7 @@ fun GalleryApp(
     if (searchOpen) GallerySearchWorkspace(query, base, onQuery = { query = it }, favorites = model.favoriteFilters,
         onSaveFavorite = model::saveFavoriteFilter, onRenameFavorite = model::renameFavoriteFilter,
         onRemoveFavorite = model::removeFavoriteFilter, onDismiss = { searchOpen = false }, initialAllFilters = fullFiltersInitially)
-    if (binOpen) Dialog(onDismissRequest = { binOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    if (binOpen) GalleryDialog(onDismissRequest = { binOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
         val view = LocalView.current
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
@@ -651,7 +680,7 @@ fun GalleryApp(
         model.renameAlbum(changing.id, name); renameAlbum = null
     }) }
     deleteAlbum?.let { deleting ->
-        AlertDialog(onDismissRequest = { deleteAlbum = null }, title = { Text(stringResource(R.string.album_delete_title, deleting.name)) },
+        GalleryAlertDialog(onDismissRequest = { deleteAlbum = null }, title = { Text(stringResource(R.string.album_delete_title, deleting.name)) },
             text = { Text(stringResource(R.string.album_delete_message)) },
             confirmButton = { TextButton(onClick = { model.deleteAlbum(deleting.id); selectedAlbumId = null; deleteAlbum = null }) { Text(stringResource(R.string.album_delete)) } },
             dismissButton = { TextButton(onClick = { deleteAlbum = null }) { Text(stringResource(R.string.album_keep)) } },
@@ -686,7 +715,7 @@ fun GalleryApp(
         val viewing = viewerUris.mapNotNull { lookup[it] }
         // The shown items can disappear (deleted elsewhere, access revoked); never keep an invisible viewer open.
         if (viewing.isEmpty()) LaunchedEffect(Unit) { viewerUri = null; if (requestedPhoto != null) onPhotoRequestHandled() }
-        else PhotoViewer(viewing, uri, { photo ->
+        else key(viewerOpenings) { PhotoViewer(viewing, uri, { photo ->
             if (model.photos.any { it.uri == photo.uri }) addingUris = setOf(photo.uri)
             else externalAlbumNotice = true
         }, { viewerUri = null; if (requestedPhoto != null) onPhotoRequestHandled() },
@@ -694,7 +723,11 @@ fun GalleryApp(
             onFavorite = { markFavorite(listOf(it), !it.favorite) },
             // A photo opened from another app that is not in the library has no place for a heart.
             canFavorite = { it.uri in libraryUris },
-            onPhotoShown = { viewerShownUri = it.uri })
+            onPhotoShown = { viewerShownUri = it.uri },
+            sharpZoom = model.sharpZoom,
+            // Turned on its side, a phone's page turns back upright as the viewer closes: its small pictures move.
+            landInPlace = !(phone && model.rotateOnlyInViewer &&
+                LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)) }
     }
     editingPhoto?.let { original ->
         PhotoEditor(original, onDismiss = { editingPhoto = null }, onSaved = { savedUri ->
@@ -737,7 +770,7 @@ fun GalleryApp(
     // After the Undo note, so the two do not compete.
     if (offerMediaManagement && moveNote == null) {
         val close = { preferences.setMediaManagementOffered(true); offerMediaManagement = false }
-        AlertDialog(onDismissRequest = close,
+        GalleryAlertDialog(onDismissRequest = close,
             title = { Text(stringResource(R.string.media_management_offer_title)) },
             text = { Text(stringResource(R.string.media_management_offer_message)) },
             confirmButton = { TextButton(onClick = {
@@ -747,7 +780,7 @@ fun GalleryApp(
             dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.media_management_offer_later)) } },
             modifier = Modifier.testTag("media-management-offer"))
     }
-    if (externalAlbumNotice) AlertDialog(onDismissRequest = { externalAlbumNotice = false },
+    if (externalAlbumNotice) GalleryAlertDialog(onDismissRequest = { externalAlbumNotice = false },
         title = { Text(stringResource(R.string.external_album_title)) },
         text = { Text(stringResource(R.string.external_album_message)) },
         confirmButton = { TextButton(onClick = { externalAlbumNotice = false }) { Text(stringResource(R.string.action_done)) } })
@@ -776,7 +809,7 @@ private fun FolderInfoDialog(key: String, photos: List<Photo>, onDismiss: () -> 
     val location = if (volume == "external_primary") stringResource(R.string.storage_internal_path, path) else "$volume · $path"
     val videos = photos.count { it.isVideo }
     val totalSize = remember(photos) { photos.sumOf { it.size } }
-    AlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.FolderOpen, null) },
+    GalleryAlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.FolderOpen, null) },
         title = { Text(photos.firstOrNull()?.folder ?: path.substringAfterLast('/'), maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -873,7 +906,7 @@ internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = M
     Column(modifier.clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.03f).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             if (cover != null) {
-                AsyncImage(cover.uri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(rememberThumbnailRequest(cover), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)))))
             } else Icon(Icons.Outlined.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(45.dp))
             Surface(Modifier.align(Alignment.BottomEnd).padding(10.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
@@ -891,7 +924,7 @@ internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = M
 @Composable
 internal fun AlbumNameDialog(title: String, action: String, initial: String = "", onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.CollectionsBookmark, null) }, title = { Text(title, fontFamily = FontFamily.Serif) },
+    GalleryAlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.CollectionsBookmark, null) }, title = { Text(title, fontFamily = FontFamily.Serif) },
         text = { Column {
             Text(stringResource(R.string.album_name_explanation), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(18.dp))
@@ -911,7 +944,7 @@ private fun FolderDialog(album: Album, photos: List<Photo>, onSave: (Set<String>
             .filter { it.substringAfter(':').trim('/').isNotBlank() }
             .distinct().sorted()
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.album_linked_folders), fontFamily = FontFamily.Serif) },
+    GalleryAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.album_linked_folders), fontFamily = FontFamily.Serif) },
         text = { Column {
             Text(stringResource(R.string.album_linked_folders_message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
@@ -962,7 +995,7 @@ private fun folderAndParents(key: String): List<String> {
 @Composable
 private fun PhotoPickerDialog(photos: List<Photo>, columns: Int, layout: PhotoLayout, onColumnsChange: (Int) -> Unit, onDismiss: () -> Unit, onAdd: (Set<String>) -> Unit) {
     var picked by remember { mutableStateOf(setOf<String>()) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -981,7 +1014,7 @@ private fun PhotoPickerDialog(photos: List<Photo>, columns: Int, layout: PhotoLa
 @Composable
 private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, layout: PhotoLayout, onColumnsChange: (Int) -> Unit, onDismiss: () -> Unit, onChoose: (String?) -> Unit) {
     val contents = remember(album, photos) { album.photos(photos) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

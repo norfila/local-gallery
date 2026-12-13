@@ -48,7 +48,8 @@ class MainActivity : AppCompatActivity() {
         setContent {
             @Suppress("UNUSED_EXPRESSION")
             permissionVersion
-            GalleryTheme(model.themeMode, model.colorPalette, model.pureBlack, roundedPhotoCorners = model.roundedPhotoCorners) {
+            GalleryTheme(model.themeMode, model.colorPalette, model.pureBlack, roundedPhotoCorners = model.roundedPhotoCorners,
+                animations = model.animations) {
                 val dark = LocalGalleryDarkTheme.current
                 SideEffect {
                     WindowCompat.getInsetsController(window, window.decorView).apply {

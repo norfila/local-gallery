@@ -1,6 +1,9 @@
 package com.luma.gallery.image
 
 import com.luma.gallery.image.MediaStoreThumbnailFetcher.Companion.thumbnailMayHaveMore
+import com.luma.gallery.image.MediaStoreThumbnailFetcher.Companion.thumbnailSizeToKeep
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,5 +23,32 @@ class ThumbnailSamplingTest {
         assertFalse(thumbnailMayHaveMore(200, 600, 990))
         // A 4000 x 1200 panorama: Android keeps no larger thumbnail than this.
         assertFalse(thumbnailMayHaveMore(571, 171, 1100))
+    }
+
+    @Test fun aThumbnailIsKeptNoLargerThanItsTileNeeds() {
+        // Cropped into a 330 px square tile: the short side is all the tile shows.
+        assertEquals(440 to 330, thumbnailSizeToKeep(666, 500, 330, 330, fill = true))
+        assertEquals(330 to 440, thumbnailSizeToKeep(500, 666, 330, 330, fill = true))
+        assertEquals(330 to 330, thumbnailSizeToKeep(600, 600, 330, 330, fill = true))
+        // A panorama stays wide, as high as the tile.
+        assertEquals(990 to 330, thumbnailSizeToKeep(1200, 400, 330, 330, fill = true))
+        // Shown whole inside a place, the long side counts.
+        assertEquals(330 to 248, thumbnailSizeToKeep(666, 500, 330, 330, fill = false))
+    }
+
+    @Test fun aThumbnailCloseToItsTileOrSmallerIsKeptAsItIs() {
+        assertNull(thumbnailSizeToKeep(440, 330, 330, 330, fill = true))
+        assertNull("not for a few pixels", thumbnailSizeToKeep(480, 370, 330, 330, fill = true))
+        assertNull("smaller than its tile", thumbnailSizeToKeep(320, 240, 330, 330, fill = true))
+        assertNull(thumbnailSizeToKeep(600, 200, 330, 330, fill = true))
+        assertNull(thumbnailSizeToKeep(0, 0, 330, 330, fill = true))
+    }
+
+    @Test fun aKeptThumbnailIsNeverAPixelShortOfItsTile() {
+        for (width in 331..1400 step 7) for (height in 331..1400 step 13) for (tile in listOf(270, 330, 357)) {
+            val (keptWidth, keptHeight) = thumbnailSizeToKeep(width, height, tile, tile, fill = true) ?: continue
+            assertTrue("$width x $height for $tile: $keptWidth x $keptHeight", keptWidth >= tile && keptHeight >= tile)
+            assertTrue(keptWidth == tile || keptHeight == tile || keptWidth == tile + 1 || keptHeight == tile + 1)
+        }
     }
 }

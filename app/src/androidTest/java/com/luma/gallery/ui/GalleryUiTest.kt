@@ -55,6 +55,7 @@ class GalleryUiTest {
             val originalTheme = preferences.themeMode()
             val originalPalette = preferences.colorPalette()
             val originalPureBlack = preferences.pureBlack()
+            val originalSharpZoom = preferences.sharpZoom()
             val originalStartPage = preferences.startPage()
             val originalLayout = preferences.photoLayout()
             val originalColumns = preferences.photoColumns()
@@ -66,6 +67,7 @@ class GalleryUiTest {
             preferences.setThemeMode(ThemeMode.SYSTEM)
             preferences.setColorPalette(ColorPalette.SAGE)
             preferences.setPureBlack(false)
+            preferences.setSharpZoom(true)
             preferences.setStartPage(StartPage.LIBRARY)
             preferences.setPhotoLayout(PhotoLayout.GRID)
             preferences.setPhotoColumns(3)
@@ -92,6 +94,7 @@ class GalleryUiTest {
                 preferences.setThemeMode(originalTheme)
                 preferences.setColorPalette(originalPalette)
                 preferences.setPureBlack(originalPureBlack)
+                preferences.setSharpZoom(originalSharpZoom)
                 preferences.setStartPage(originalStartPage)
                 preferences.setPhotoLayout(originalLayout)
                 preferences.setPhotoColumns(originalColumns)
@@ -195,8 +198,121 @@ class GalleryUiTest {
             assertEquals(search.left, map.left, 1.dp.toPx())
             assertEquals(search.right, map.right, 1.dp.toPx())
         }
+        // A tap on the photo's bubble shows the place's sheet; the photo opens from there.
         compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 photo around this location").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("gallery-qa-alpine.jpg") and hasAnyAncestor(hasTestTag("map-place-photos"))).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("viewer-more").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /**
+     * A photo swiped away leaves the page free from the moment it is let go: another photo tapped while the first is
+     * still on its way back into its small picture opens, and is not closed when the first one's way out ends.
+     */
+    @Test fun aPhotoTappedWhileTheOneBeforeItIsStillLeavingOpensAndStaysOpen() {
+        val other = compose.onNodeWithContentDescription("gallery-qa-coast.jpg").fetchSemanticsNode()
+        val tile = Offset(other.positionOnScreen.x + other.size.width / 2f, other.positionOnScreen.y + other.size.height / 2f)
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-more").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("photo-viewer").performTouchInput { swipeDown(startY = centerY, endY = centerY + 500f, durationMillis = 200) }
+        compose.mainClock.advanceTimeBy(ViewerLandMillis / 3L)
+        compose.onNodeWithTag("photo-viewer").assertExists()
+        capture("viewer-landing-in-library")
+        // A tap as a finger makes it: it goes to whichever window takes touches there.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val down = android.os.SystemClock.uptimeMillis()
+        listOf(android.view.MotionEvent.ACTION_DOWN to down, android.view.MotionEvent.ACTION_UP to down + 40).forEach { (action, time) ->
+            val event = android.view.MotionEvent.obtain(down, time, action, tile.x, tile.y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }
+            automation.injectInputEvent(event, true)
+            event.recycle()
+        }
+        // Well past the end of the first photo's way out.
+        compose.mainClock.advanceTimeBy(ViewerLandMillis * 3L)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("gallery-qa-coast.jpg") and hasAnyAncestor(hasTestTag("photo-viewer"))).fetchSemanticsNodes().isNotEmpty()
+        }
+        android.os.SystemClock.sleep(800)
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription("gallery-qa-coast.jpg") and hasAnyAncestor(hasTestTag("photo-viewer"))).assertExists()
+        compose.onNodeWithTag("viewer-more").assertExists()
+        capture("viewer-reopened")
+    }
+
+    /**
+     * A photo swiped down arrives in the place of its small picture and from then on nothing moves. Its small picture,
+     * with its darker lower edge and icons, has taken over by the time it arrives, and the viewer's window then goes
+     * with nothing left in it. Before, that window faded and slid away with the photo still showing and the small
+     * picture came back a moment after: a short jitter on arrival.
+     */
+    @Test fun aPhotoThatHasArrivedInItsSmallPictureDoesNotMoveAgain() {
+        val node = compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNode()
+        val tile = android.graphics.Rect(node.positionOnScreen.x.toInt(), node.positionOnScreen.y.toInt(),
+            node.positionOnScreen.x.toInt() + node.size.width, node.positionOnScreen.y.toInt() + node.size.height)
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-more").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        android.os.SystemClock.sleep(600)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shot(): Bitmap = automation.takeScreenshot().let { taken -> taken.copy(Bitmap.Config.ARGB_8888, false).also { taken.recycle() } }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("photo-viewer").performTouchInput { swipeDown(startY = centerY, endY = centerY + 500f, durationMillis = 200) }
+        // Across the hand-over: the photo has just arrived, opaque still; then half faded; then all but gone.
+        compose.mainClock.advanceTimeBy(ViewerArriveMillis + 16L)
+        android.os.SystemClock.sleep(300)
+        val standing = shot()
+        compose.mainClock.advanceTimeBy(ViewerHandOverMillis / 2L - 16L)
+        android.os.SystemClock.sleep(300)
+        val fading = shot()
+        compose.mainClock.advanceTimeBy(ViewerHandOverMillis / 2L - 8L)
+        android.os.SystemClock.sleep(300)
+        val arrived = shot()
+        // The next frame closes the viewer. From here in real time: its window goes.
+        var steps = 0
+        while (compose.onAllNodesWithTag("photo-viewer").fetchSemanticsNodes().isNotEmpty() && steps++ < 30) compose.mainClock.advanceTimeByFrame()
+        val started = android.os.SystemClock.uptimeMillis()
+        val after = List(8) { (android.os.SystemClock.uptimeMillis() - started) to shot() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        android.os.SystemClock.sleep(1_000)
+        val settled = shot()
+        compose.onNodeWithTag("photo-viewer").assertDoesNotExist()
+        // How far a frame is from the settled page: the share of pixels that differ clearly, inside the small
+        // picture's place and in the band around it.
+        fun differing(frame: Bitmap, inside: Boolean): Float {
+            val band = android.graphics.Rect(tile).apply { inset(-90, -90) }
+            var count = 0; var all = 0
+            for (y in band.top.coerceAtLeast(0) until band.bottom.coerceAtMost(frame.height) step 2)
+                for (x in band.left.coerceAtLeast(0) until band.right.coerceAtMost(frame.width) step 2) {
+                    if (tile.contains(x, y) != inside) continue
+                    all++
+                    val a = frame.getPixel(x, y); val b = settled.getPixel(x, y)
+                    val off = maxOf(kotlin.math.abs(Color.red(a) - Color.red(b)), kotlin.math.abs(Color.green(a) - Color.green(b)), kotlin.math.abs(Color.blue(a) - Color.blue(b)))
+                    if (off > 24) count++
+                }
+            return count.toFloat() / all.coerceAtLeast(1)
+        }
+        val report = buildString {
+            append("standing: inside ${differing(standing, true)}, around ${differing(standing, false)}; ")
+            append("fading: inside ${differing(fading, true)}, around ${differing(fading, false)}; ")
+            append("arrived: inside ${differing(arrived, true)}, around ${differing(arrived, false)}; ")
+            after.forEach { (at, frame) -> append("$at ms: inside ${differing(frame, true)}, around ${differing(frame, false)}; ") }
+        }
+        File(context.getExternalFilesDir(null), "qa").mkdirs()
+        (listOf(0L to standing, 0L to fading, 0L to arrived) + after + listOf(9_999L to settled)).forEachIndexed { index, (_, frame) ->
+            File(context.getExternalFilesDir(null), "qa/arrival-$index.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertTrue("The viewer never closed", steps < 30)
+        assertTrue("While the photo hands over, nothing of it shows beside its small picture: $report",
+            differing(standing, false) < .01f && differing(fading, false) < .01f)
+        assertTrue("The small picture comes through little by little: $report",
+            differing(standing, true) >= differing(fading, true) && differing(fading, true) >= differing(arrived, true))
+        assertTrue("The small picture has taken over by the time the viewer goes: $report",
+            differing(arrived, true) < .03f && differing(arrived, false) < .01f)
+        assertTrue("Nothing moves or changes while the viewer's window goes: $report",
+            after.all { (_, frame) -> differing(frame, true) < .03f && differing(frame, false) < .01f })
     }
 
     @Test fun foldersOpenTheirPhotosAndSwipeUpOpensMetadata() {
@@ -258,6 +374,11 @@ class GalleryUiTest {
         compose.onNodeWithTag("pure-black").performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.runOnIdle { assertTrue(AppPreferences(context).pureBlack()) }
         compose.onNodeWithTag("pure-black").performClick().assertIsOff()
+        // Sharp zoom: on at first, switched off and on again, and remembered.
+        compose.onNodeWithTag("sharp-zoom").performScrollTo().assertIsOn().performClick().assertIsOff()
+        compose.runOnIdle { assertEquals(false, AppPreferences(context).sharpZoom()) }
+        compose.onNodeWithTag("sharp-zoom").performClick().assertIsOn()
+        compose.runOnIdle { assertTrue(AppPreferences(context).sharpZoom()) }
         capture("settings")
         compose.onNodeWithContentDescription("Back").performClick()
     }

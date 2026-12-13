@@ -327,9 +327,11 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
     onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null) {
     val ratio = if (layout == PhotoLayout.MASONRY && photo.width > 0 && photo.height > 0)
         (photo.width.toFloat() / photo.height).coerceIn(.35f, 3f) else 1f
-    val shape = if (LocalRoundedPhotoCorners.current) RoundedCornerShape(12.dp) else RectangleShape
+    val rounded = LocalRoundedPhotoCorners.current
+    val shape = if (rounded) RoundedCornerShape(12.dp) else RectangleShape
     val selectLabel = stringResource(R.string.grid_select_item, photo.name)
-    Box(Modifier.fillMaxWidth().aspectRatio(ratio).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+    Box(Modifier.fillMaxWidth().aspectRatio(ratio).viewedInPlace(photo.uri, if (rounded) 12.dp else 0.dp)
+        .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
         .testTag("photo-tile-${photo.id}").semantics {
             this.selected = selected
             if (parentHandlesLongPress) onLongClick(selectLabel) { onLongClick(); true }
@@ -365,7 +367,8 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
 private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null) {
     val context = LocalContext.current
-    val shape = if (LocalRoundedPhotoCorners.current) RoundedCornerShape(10.dp) else RectangleShape
+    val rounded = LocalRoundedPhotoCorners.current
+    val shape = if (rounded) RoundedCornerShape(10.dp) else RectangleShape
     val selectLabel = stringResource(R.string.grid_select_item, photo.name)
     val details = remember(photo.uri, photo.dateTaken, photo.size, photo.width, photo.height, photo.durationMillis) {
         listOfNotNull(
@@ -384,7 +387,8 @@ private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
         .combinedClickable(onClick = onClick, onLongClick = if (parentHandlesLongPress) null else onLongClick)
         .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(60.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(60.dp).viewedInPlace(photo.uri, if (rounded) 10.dp else 0.dp).clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             AsyncImage(rememberThumbnailRequest(photo), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (photo.isVideo) Icon(Icons.Outlined.PlayArrow, stringResource(R.string.grid_video), tint = Color.White,
                 modifier = Modifier.size(22.dp).background(Color.Black.copy(alpha = .45f), RoundedCornerShape(11.dp)))

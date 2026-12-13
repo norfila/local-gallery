@@ -426,6 +426,10 @@
     <string name="settings_mode">Modus</string>
     <string name="settings_colors">Farben</string>
     <string name="settings_pure_black">Reines Schwarz</string>
+    <string name="settings_animations">Animationen</string>
+    <string name="settings_animations_subtitle">Sanfte Übergänge für Seiten und Dialoge.</string>
+    <string name="settings_sharp_zoom">Scharfer Zoom</string>
+    <string name="settings_sharp_zoom_subtitle">Fotos bleiben beim Hineinzoomen scharf.</string>
     <string name="palette_sage">Salbei</string>
     <string name="palette_system">Systemfarben</string>
     <string name="palette_teal">Petrol</string>

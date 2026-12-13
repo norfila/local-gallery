@@ -15,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.luma.gallery.data.AndroidFavoriteSync
 import com.luma.gallery.data.Album
+import com.luma.gallery.data.LibraryStamp
 import com.luma.gallery.data.LibraryStore
 import com.luma.gallery.data.MediaRepository
 import com.luma.gallery.data.Photo
@@ -40,7 +41,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -112,6 +115,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var error by mutableStateOf<String?>(null)
         private set
     private var scan: Job? = null
+    /** What Android reported when the latest scan started (see [LibraryStamp]); null makes the next return scan again. */
+    private var scanStamp: LibraryStamp? = null
+    private var resumeCheck: Job? = null
     private var scanGeneration = 0L
     /** Gallery's favorites (see PhotoFavorites); applied to every published library. */
     private var localFavorites: Set<String> = emptySet()
@@ -177,9 +183,21 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Coming back to the app: the library may have changed, or access to it, while Gallery was away. */
+    /**
+     * Coming back to the app: the library may have changed, or access to it, while Gallery was away. When Android
+     * reports the same library and access as when the latest scan started, the scan is not repeated: in a large
+     * library it is a few hundred milliseconds of work for nothing. Hidden items are always scanned again, because
+     * their folders are read from storage, which Android's change counter doesn't cover.
+     */
     fun onAppResumed() {
-        if (SystemClock.uptimeMillis() < skipResumeRefreshUntil) skipResumeRefreshUntil = 0L else refresh()
+        if (SystemClock.uptimeMillis() < skipResumeRefreshUntil) { skipResumeRefreshUntil = 0L; return }
+        if (scanStamp == null || showHiddenMedia) { refresh(); return }
+        resumeCheck?.cancel()
+        resumeCheck = viewModelScope.launch {
+            val now = withContext(Dispatchers.IO) { LibraryStamp.read(getApplication()) }
+            // Compared with the latest scan's stamp, which may be newer than when this check began.
+            if (now == null || now != scanStamp) refresh()
+        }
     }
 
     fun rescan() = refreshLibrary(forceMetadata = true, forceHiddenScan = true)
@@ -206,6 +224,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             try {
                 previous?.cancelAndJoin()
                 if (forceMetadata) media.clearMetadataCache()
+                // Noted before the library is read: a change during the scan moves Android's counter past it, so the
+                // next return scans again.
+                scanStamp = withContext(Dispatchers.IO) { LibraryStamp.read(getApplication()) }
                 scanningHidden = showHiddenMedia
                 val hiddenShown = photos.any { it.hidden }
                 // Items whose details came from the cache: they are shown with the first list and not read again.
@@ -223,26 +244,54 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                     else (visible + hidden).sortedWith(compareByDescending<Photo> { it.dateTaken }.thenBy { it.uri })
                 if (hiddenShown || hidden.isNotEmpty()) publishPhotos(initial)
                 val enriched = initial.toMutableList()
+                // Newest first, as the grid shows them, and several at a time: most of a read is spent waiting for
+                // Android to open the file, so the readers overlap well. Every reader resumes on the main thread, so
+                // the list, the counters and the batch below are only ever touched there.
+                val pending = initial.indices.filter { initial[it].uri !in fromCache }
+                var next = 0
+                var done = initial.size - pending.size
+                val unsaved = ArrayList<MediaRepository.MetadataRead>()
                 var lastPublished = SystemClock.uptimeMillis()
                 var unpublished = false
-                for ((index, photo) in initial.withIndex()) {
-                    if (photo.uri in fromCache) continue
-                    enriched[index] = media.loadMetadata(photo)
-                    unpublished = true
-                    val now = SystemClock.uptimeMillis()
-                    if (now - lastPublished >= 750L) {
-                        loaded = index + 1
-                        // A copy each time: publishing the list that is still being filled in would be the same
-                        // object as last time, so the screen would not notice the newer details.
-                        publishPhotos(enriched.toList())
-                        lastPublished = now
-                        unpublished = false
+                try {
+                    coroutineScope {
+                        repeat(METADATA_READERS) {
+                            launch {
+                                while (next < pending.size) {
+                                    val index = pending[next++]
+                                    val read = media.readMetadata(initial[index])
+                                    enriched[index] = read.photo
+                                    unsaved += read
+                                    done++
+                                    unpublished = true
+                                    if (unsaved.size >= METADATA_SAVE_BATCH) {
+                                        val batch = unsaved.toList()
+                                        unsaved.clear()
+                                        // Finished even when a newer scan cancels this one, like the rest below.
+                                        withContext(NonCancellable) { media.saveMetadata(batch) }
+                                    }
+                                    val now = SystemClock.uptimeMillis()
+                                    if (now - lastPublished >= 750L) {
+                                        loaded = done
+                                        lastPublished = now
+                                        unpublished = false
+                                        // A copy each time: publishing the list that is still being filled in would be
+                                        // the same object as last time, so the screen would not notice the newer details.
+                                        publishPhotos(enriched.toList())
+                                    }
+                                }
+                            }
+                        }
                     }
+                } finally {
+                    // Keep what was read, also when a newer scan cancels this one.
+                    if (unsaved.isNotEmpty()) withContext(NonCancellable) { media.saveMetadata(unsaved.toList()) }
                 }
                 loaded = initial.size
                 if (unpublished) publishPhotos(enriched.toList())
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
+                scanStamp = null // Tried again on the next return.
                 error = getApplication<Application>().getString(if (failure is SecurityException) R.string.error_access_changed else R.string.error_library)
             } finally {
                 if (generation == scanGeneration) {
@@ -331,6 +380,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         preferences.setNavigationItems(updated); navigationItems = updated
     }
     fun changeNavigationLabels(labels: Boolean) { preferences.setNavigationLabels(labels); navigationLabels = labels }
+    var animations by mutableStateOf(preferences.animations())
+        private set
+    fun changeAnimations(on: Boolean) { preferences.setAnimations(on); animations = on }
+    var sharpZoom by mutableStateOf(preferences.sharpZoom())
+        private set
+    fun changeSharpZoom(on: Boolean) { preferences.setSharpZoom(on); sharpZoom = on }
     fun changeNavigationSize(size: NavigationSize) { preferences.setNavigationSize(size); navigationSize = size }
 
     fun changeStartPage(page: StartPage) { preferences.setStartPage(page); startPage = page }
@@ -450,3 +505,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
     }
 }
+
+/** Photos whose details a library scan reads at the same time. */
+private const val METADATA_READERS = 3
+
+/** Read details kept in one transaction. */
+private const val METADATA_SAVE_BATCH = 100

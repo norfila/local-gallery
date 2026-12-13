@@ -58,6 +58,7 @@ import com.luma.gallery.data.CountryResolver
 import com.luma.gallery.data.Photo
 import com.luma.gallery.data.PhotoLayout
 import com.luma.gallery.data.groupPhotosByCountry
+import com.luma.gallery.image.rememberThumbnailRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -169,7 +170,8 @@ fun CountriesScreen(
 private fun CountryTile(group: CountryPhotoGroup, onClick: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).testTag("country-${group.key}")) {
         Box(Modifier.fillMaxWidth().aspectRatio(.9f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            AsyncImage(group.photos.first().uri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // A thumbnail at the tile's size, as in the grid; the original would be decoded in full for every country.
+            AsyncImage(rememberThumbnailRequest(group.photos.first()), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Surface(Modifier.align(Alignment.BottomStart).padding(9.dp).testTag("country-count-${group.key}"),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = .94f), shape = RoundedCornerShape(11.dp)) {
                 Row(Modifier.padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

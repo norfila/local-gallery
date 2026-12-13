@@ -428,6 +428,10 @@
     <string name="settings_mode">Mode</string>
     <string name="settings_colors">Colors</string>
     <string name="settings_pure_black">Pure black</string>
+    <string name="settings_animations">Animations</string>
+    <string name="settings_animations_subtitle">Pages and dialogs open and close smoothly.</string>
+    <string name="settings_sharp_zoom">Sharp zoom</string>
+    <string name="settings_sharp_zoom_subtitle">Photos stay sharp when you zoom in.</string>
     <string name="palette_sage">Sage</string>
     <string name="palette_system">System colors</string>
     <string name="palette_teal">Teal</string>

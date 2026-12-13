@@ -7,4 +7,16 @@
         <item name="android:windowBackground">#F6F7F1</item>
         <item name="android:colorAccent">#43614E</item>
     </style>
+
+    <!-- The window animation of the full-screen pages that slide up (Settings, the bin); see GalleryDialog. -->
+    <style name="PageSlideAnimation">
+        <item name="android:windowEnterAnimation">@anim/page_slide_up</item>
+        <item name="android:windowExitAnimation">@anim/page_slide_down</item>
+    </style>
+
+    <!-- The same page coming back after the app rebuilt its screen (picking a language does that): it was open already,
+         so it fades in where it is rather than sliding up again, and slides down when it closes. -->
+    <style name="PageSlideAnimation.Restored">
+        <item name="android:windowEnterAnimation">@anim/page_fade_in</item>
+    </style>
 </resources>

@@ -111,7 +111,7 @@ internal fun BinScreen(columns: Int, onColumnsChange: (Int) -> Unit, onChanged: 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
 
-    if (confirmEmpty) AlertDialog(
+    if (confirmEmpty) GalleryAlertDialog(
         onDismissRequest = { confirmEmpty = false },
         title = { Text(stringResource(R.string.bin_empty_confirm_title)) },
         text = { Text(pluralStringResource(R.plurals.bin_empty_confirm_message, all.size, all.size)) },

@@ -149,7 +149,7 @@ fun MoveDestinationPage(photos: List<Photo>, availablePhotos: List<Photo>, onDis
         } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { if (loading) CircularProgressIndicator() }
     }
     // A new folder is named in a small dialog; its Move button moves the items into it.
-    if (creating) AlertDialog(
+    if (creating) GalleryAlertDialog(
         onDismissRequest = { creating = false },
         title = { Text(stringResource(R.string.move_new_folder)) },
         text = {

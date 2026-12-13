@@ -90,14 +90,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.luma.gallery.data.Photo
+import com.luma.gallery.image.rememberThumbnailRequest
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import org.maplibre.android.MapLibre
@@ -112,17 +121,43 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
-import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
 private const val PHOTO_SOURCE = "luma-photo-locations"
-private const val PHOTO_POINTS = "luma-photo-pins"
-private const val PHOTO_CLUSTERS = "luma-photo-clusters"
+private const val PHOTO_BUBBLES = "luma-photo-bubbles"
 private const val PHOTO_COUNTS = "luma-photo-counts"
+/** On the bubble of a single photo: that photo. */
 private const val PHOTO_URI = "photo_uri"
+/** On every bubble: whose photos a tap shows (zoom step and place in it), its number, and its size and clearness (0 to 1). */
+private const val BUBBLE_LEVEL = "bubble_level"
+private const val BUBBLE_INDEX = "bubble_index"
+private const val BUBBLE_LABEL = "bubble_label"
+private const val BUBBLE_SIZE = "bubble_size"
+private const val BUBBLE_CLEAR = "bubble_clear"
+
+/** The photos with a place, and which of them share a bubble at each zoom step; a bubble's photos are places in [photos]. */
+private class PhotoBubbles(val photos: List<Photo>, val groups: BubbleGroups)
+
+/**
+ * What the map's bubbles were last set to, and whether they have come to rest there. At rest the map holds the
+ * bubbles of [part] of the world: the view and one view further on every side, not a whole library's.
+ */
+private class ShownBubbles {
+    var style: Style? = null
+    var bubbles: PhotoBubbles? = null
+    var level = -1
+    var atRest = false
+    var part: WorldPart? = null
+}
+
+/** The zoom step whose bubbles are to show, and how often the map has moved on past the bubbles it holds. */
+private data class BubbleStep(val level: Int, val moves: Int)
+
+/** From this many bubbles on, they are made ready for the map off the main thread. */
+private const val ManyBubbles = 1_000
 
 /** The full-screen button: its distance from the map's corner and its size. */
 private val MapButtonInset = 14.dp
@@ -136,7 +171,8 @@ private val MapCompassSize = 36.dp
  * only once the user agreed ([onlineMap] true). Until then a placeholder drawn on the device asks first, and no map
  * code runs, so nothing is downloaded.
  *
- * A photo opened from the map comes with the photos of its place, [onPhotoGroupClick], so the viewer pages through
+ * Every place on the map is a bubble with its number of photos, a single photo too, and a tap shows its photos in a
+ * sheet. A photo opened there comes with the photos of its place, [onPhotoGroupClick], so the viewer pages through
  * those. [viewerPhotoUri] is the photo the viewer shows while it is open: the place's sheet stays open beneath it and
  * keeps that photo in view.
  */
@@ -191,8 +227,25 @@ private fun OnlineMap(
                 latitude in -90.0..90.0 && longitude in -180.0..180.0
         }
     }
-    val features = remember(locatedPhotos) { photoFeatures(locatedPhotos) }
-    val currentPhotos by rememberUpdatedState(locatedPhotos.associateBy { it.uri })
+    // Which photos share a bubble, for every zoom step. Worked out off the main thread; until a changed library is
+    // done, the map keeps the bubbles it has.
+    val bubbles by produceState<PhotoBubbles?>(null, locatedPhotos) {
+        value = withContext(Dispatchers.Default) {
+            PhotoBubbles(locatedPhotos, BubbleGroups.of(
+                DoubleArray(locatedPhotos.size) { locatedPhotos[it].longitude!! },
+                DoubleArray(locatedPhotos.size) { locatedPhotos[it].latitude!! },
+            ))
+        }
+    }
+    val currentBubbles by rememberUpdatedState(bubbles)
+    // The zoom step whose bubbles are to show, which follows the map's zoom, and a count that goes up when the map
+    // has moved on past the part of the world it holds bubbles for. Not state the page is composed from: zooming and
+    // moving the map must not compose it again.
+    val bubbleSteps = remember { MutableStateFlow(BubbleStep(-1, 0)) }
+    val shownBubbles = remember { ShownBubbles() }
+    val animations = LocalAnimations.current
+    val photosByUri = remember(locatedPhotos) { locatedPhotos.associateBy { it.uri } }
+    val currentPhotos by rememberUpdatedState(photosByUri)
     val currentOnPhotoClick by rememberUpdatedState(onPhotoClick)
     var selectedUris by remember { mutableStateOf<List<String>>(emptyList()) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -253,7 +306,9 @@ private fun OnlineMap(
             }
         }
         val renderListener = MapView.OnDidFinishRenderingMapListener { fully ->
-            if (fully && !destroyed) mapView.post {
+            // Only while the map is still to be reported ready. The map finishes a frame for every step of a bubble
+            // motion, and asking it each time what it drew made the bubbles stutter.
+            if (fully && !destroyed && (loading || error != null)) mapView.post {
                 val activeMap = map
                 if (!destroyed && sourceReady && style != null && activeMap != null) {
                     // Style JSON can load well before tiles and the asynchronous GeoJSON source.
@@ -264,7 +319,7 @@ private fun OnlineMap(
                     }
                     val pinsRendered = !hasVisiblePhotos || activeMap.queryRenderedFeatures(
                         RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat()),
-                        PHOTO_POINTS, PHOTO_CLUSTERS,
+                        PHOTO_BUBBLES,
                     ).isNotEmpty()
                     if (pinsRendered) {
                         loading = false
@@ -274,6 +329,8 @@ private fun OnlineMap(
             }
         }
         var clickListener: MapLibreMap.OnMapClickListener? = null
+        var moveListener: MapLibreMap.OnCameraMoveListener? = null
+        var idleListener: MapLibreMap.OnCameraIdleListener? = null
         mapView.addOnDidFailLoadingMapListener(failureListener)
         mapView.addOnDidFinishRenderingMapListener(renderListener)
         context.applicationContext.registerComponentCallbacks(memoryCallbacks)
@@ -294,30 +351,41 @@ private fun OnlineMap(
                 val initialTarget = firstPhoto?.let { LatLng(it.latitude!!, it.longitude!!) } ?: LatLng(0.0, 0.0)
                 // Avoid downloading a world of labels before framing a local photo collection.
                 readyMap.moveCamera(CameraUpdateFactory.newLatLngZoom(initialTarget, if (firstPhoto == null) 1.0 else 12.0))
-                // The photos under a point of the map view, all of a cluster's; opens them. False when there are none.
+                // The bubbles follow the zoom, while the map moves and once it has stopped.
+                fun followCamera() {
+                    val last = bubbleSteps.value
+                    // Moved on past the part of the world the map holds bubbles for: it is handed those around the view.
+                    val held = shownBubbles.part
+                    val movedOn = shownBubbles.atRest && held != null && !held.holds(viewOf(readyMap))
+                    bubbleSteps.value = BubbleStep(bubbleLevelAt(readyMap.zoom), if (movedOn) last.moves + 1 else last.moves)
+                }
+                moveListener = MapLibreMap.OnCameraMoveListener { followCamera() }
+                idleListener = MapLibreMap.OnCameraIdleListener { followCamera() }
+                readyMap.addOnCameraMoveListener(moveListener!!)
+                readyMap.addOnCameraIdleListener(idleListener!!)
+                followCamera()
+                // The photos under a point of the map view, all of a bubble's; shows them in the place's sheet, a single
+                // photo too. False when there are none.
                 fun openPhotosAt(screen: PointF): Boolean {
                     val activeStyle = readyMap.style ?: return false
                     if (activeStyle.getSource(PHOTO_SOURCE) == null) return false
+                    val shown = currentBubbles ?: return false
                     val radius = 20 * density
                     val hits = readyMap.queryRenderedFeatures(
                         RectF(screen.x - radius, screen.y - radius, screen.x + radius, screen.y + radius),
-                        PHOTO_POINTS, PHOTO_CLUSTERS,
-                    )
-                    val cluster = hits.firstOrNull { it.hasProperty("cluster_id") }
-                    val tappedUris = if (cluster != null) {
-                        // At the maximum zoom, coincident photos still open as a browsable group.
-                        val source = activeStyle.getSourceAs<GeoJsonSource>(PHOTO_SOURCE)
-                        val count = cluster.getNumberProperty("point_count").toLong()
-                        source?.getClusterLeaves(cluster, count, 0)?.features().orEmpty()
-                            .mapNotNull { it.getStringProperty(PHOTO_URI) }
-                    } else {
-                        hits.mapNotNull { if (it.hasProperty(PHOTO_URI)) it.getStringProperty(PHOTO_URI) else null }
-                    }.distinct().filter { it in currentPhotos }
-                    when (tappedUris.size) {
-                        0 -> return false
-                        1 -> currentPhotos[tappedUris.first()]?.let { currentOnPhotoClick(it, listOf(it)) }
-                        else -> selectedUris = tappedUris
-                    }
+                        PHOTO_BUBBLES,
+                    ).mapNotNull { hit ->
+                        if (!hit.hasProperty(BUBBLE_LEVEL) || !hit.hasProperty(BUBBLE_INDEX)) null
+                        else hit.getNumberProperty(BUBBLE_LEVEL).toInt() to hit.getNumberProperty(BUBBLE_INDEX).toInt()
+                    }.distinct().filter { (level, index) -> index in 0 until shown.groups.level(level).size }
+                    // A bubble of several photos shows its own. At the closest zoom, single photos lying on top of each
+                    // other still open as a browsable group.
+                    val group = hits.firstOrNull { (level, index) -> shown.groups.level(level).count[index] > 1 }
+                    val tappedUris = (group?.let(::listOf) ?: hits)
+                        .flatMap { (level, index) -> shown.groups.photos(level, index) }.distinct()
+                        .mapNotNull { shown.photos.getOrNull(it)?.uri }.filter { it in currentPhotos }
+                    if (tappedUris.isEmpty()) return false
+                    selectedUris = tappedUris
                     return true
                 }
                 // MapLibre reports a tap only once it cannot become a double tap, 0.3 s after the finger lifts. A tap
@@ -360,6 +428,8 @@ private fun OnlineMap(
             mapView.removeOnDidFailLoadingMapListener(failureListener)
             mapView.removeOnDidFinishRenderingMapListener(renderListener)
             clickListener?.let { map?.removeOnMapClickListener(it) }
+            moveListener?.let { map?.removeOnCameraMoveListener(it) }
+            idleListener?.let { map?.removeOnCameraIdleListener(it) }
             mapView.setOnTouchListener(null)
             synchronize(Lifecycle.State.CREATED)
             destroyed = true
@@ -393,14 +463,61 @@ private fun OnlineMap(
         }
     }
 
-    LaunchedEffect(style, features) {
-        style?.getSourceAs<GeoJsonSource>(PHOTO_SOURCE)?.let { source ->
-            source.setGeoJson(features)
-            sourceReady = true
-        }
+    LaunchedEffect(style, locatedPhotos) {
         if (style != null && !hasFramedPhotos && locatedPhotos.isNotEmpty()) {
-            map?.let { fitPhotoLocations(it, locatedPhotos, density, animate = false) }
+            map?.let {
+                fitPhotoLocations(it, locatedPhotos, density, animate = false)
+                bubbleSteps.value = bubbleSteps.value.copy(level = bubbleLevelAt(it.zoom))
+            }
             hasFramedPhotos = true
+        }
+    }
+
+    // The bubbles of the zoom step in view. One step in or out, with Animations on (Settings), they fly apart or
+    // together on the way (see BubbleMotion): the map is handed the bubbles anew for every frame of it, and they
+    // follow the map meanwhile, being places on it. Everything else shows the new bubbles at once: a changed library,
+    // a new map style, a jump over several steps, and a step that comes while bubbles are still under way.
+    //
+    // The map is handed the bubbles in view and one view further on every side, so a large library costs no more than
+    // a small one; when the map has moved on past those, it is handed the ones around the new view.
+    LaunchedEffect(style, bubbles, animations) {
+        val activeStyle = style ?: return@LaunchedEffect
+        val activeMap = map ?: return@LaunchedEffect
+        val set = bubbles ?: return@LaunchedEffect
+        val source = activeStyle.getSourceAs<GeoJsonSource>(PHOTO_SOURCE) ?: return@LaunchedEffect
+        val shown = shownBubbles
+        // A new step or move breaks off what the one before it was still doing.
+        bubbleSteps.collectLatest { step ->
+            val level = step.level
+            if (level < 0) return@collectLatest
+            val oneStep = shown.atRest && shown.style === activeStyle && shown.bubbles === set && abs(shown.level - level) == 1
+            val motion = if (animations && oneStep) {
+                val around = viewOf(activeMap).grown(1.0)
+                BubbleMotion(set.groups, shown.level, level) { x, y -> around.holds(x, y) }.takeIf { it.moves }
+            } else null
+            shown.style = activeStyle
+            shown.bubbles = set
+            shown.level = level
+            shown.atRest = false
+            if (motion != null) {
+                animate(0f, motion.millis.toFloat(), animationSpec = tween(motion.millis, easing = LinearEasing)) { elapsed, _ ->
+                    // A new map style takes the source with it.
+                    if (style === activeStyle) source.setGeoJson(bubbleFeatures(motion.at(elapsed), set))
+                }
+            }
+            // Around the view as it is now: the map may have moved on while the bubbles did.
+            val part = viewOf(activeMap).grown(1.0)
+            val atRest = restingBubbles(set.groups, level, part)
+            val resting = if (atRest.size < ManyBubbles) bubbleFeatures(atRest, set) else withContext(Dispatchers.Default) { bubbleFeatures(atRest, set) }
+            // The map only takes its bubbles on the main thread, wherever this goes on after work elsewhere.
+            withContext(Dispatchers.Main.immediate) {
+                if (style === activeStyle) {
+                    source.setGeoJson(resting)
+                    shown.part = part
+                    shown.atRest = true
+                    sourceReady = true
+                }
+            }
         }
     }
 
@@ -549,7 +666,7 @@ private fun OnlineMap(
         }
     }
     if (maximized) {
-        Dialog(
+        GalleryDialog(
             onDismissRequest = { maximized = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
@@ -587,7 +704,7 @@ private fun OnlineMap(
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(110.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).padding(16.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).padding(16.dp).testTag("map-place-photos")
                 .onGloballyPositioned { gridOnScreen.intValue = it.boundsInWindow().height.roundToInt() },
             state = grid,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -599,7 +716,7 @@ private fun OnlineMap(
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .clickable { currentOnPhotoClick(photo, shownPhotos) },
                 ) {
-                    AsyncImage(model = photo.uri, contentDescription = photo.name, contentScale = ContentScale.Crop,
+                    AsyncImage(model = rememberThumbnailRequest(photo), contentDescription = photo.name, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize())
                     if (photo.rating > 0) {
                         Text("★ ${photo.rating}", color = Color.White, fontSize = 11.sp,
@@ -682,41 +799,52 @@ private fun MapAttribution(mapStyle: GalleryMapStyle) {
     }
 }
 
-private fun photoFeatures(photos: List<Photo>): FeatureCollection = FeatureCollection.fromFeatures(
-    photos.map { photo ->
-        Feature.fromGeometry(Point.fromLngLat(photo.longitude!!, photo.latitude!!)).apply {
-            addStringProperty(PHOTO_URI, photo.uri)
+/** The bubbles as the map takes them: each a point with what its two layers draw it from. */
+private fun bubbleFeatures(bubbles: List<DrawnBubble>, set: PhotoBubbles): FeatureCollection = FeatureCollection.fromFeatures(
+    bubbles.map { bubble ->
+        Feature.fromGeometry(Point.fromLngLat(longitudeAt(bubble.x), latitudeAt(bubble.y))).apply {
+            addNumberProperty(BUBBLE_LEVEL, bubble.level)
+            addNumberProperty(BUBBLE_INDEX, bubble.index)
+            addStringProperty(BUBBLE_LABEL, bubbleLabel(bubble.count))
+            addNumberProperty(BUBBLE_SIZE, bubble.size)
+            addNumberProperty(BUBBLE_CLEAR, bubble.clear)
+            val level = set.groups.level(bubble.level)
+            if (level.count[bubble.index] == 1) set.photos.getOrNull(level.photo[bubble.index])?.let { addStringProperty(PHOTO_URI, it.uri) }
         }
     },
 )
 
+/** The part of the square world map (see [BubbleLevel]) in the map's view. */
+private fun viewOf(map: MapLibreMap): WorldPart {
+    val bounds = map.projection.visibleRegion.latLngBounds
+    val west = worldX(bounds.longitudeWest)
+    val east = worldX(bounds.longitudeEast)
+    // Zoomed far out the view holds the world more than once, or runs over its edge: all of it counts as in view.
+    if (east - west <= 0 || east - west >= 1) return WorldPart.Whole
+    return WorldPart(west, worldY(bounds.latitudeNorth), east, worldY(bounds.latitudeSouth))
+}
+
 private fun addPhotoLayers(style: Style, dark: Boolean) {
     val sage = android.graphics.Color.parseColor(if (dark) "#BDCEA5" else "#476747")
     val ink = android.graphics.Color.parseColor(if (dark) "#17261E" else "#FFFDF4")
-    style.addSource(
-        GeoJsonSource(PHOTO_SOURCE, FeatureCollection.fromFeatures(emptyList()),
-            GeoJsonOptions().withCluster(true).withClusterMaxZoom(18).withClusterRadius(56)),
-    )
-    style.addLayer(CircleLayer(PHOTO_CLUSTERS, PHOTO_SOURCE).apply {
-        setFilter(Expression.has("point_count"))
+    // The app groups the photos into bubbles itself (see BubbleGroups) and hands the map the bubbles, not the photos.
+    style.addSource(GeoJsonSource(PHOTO_SOURCE, FeatureCollection.fromFeatures(emptyList())))
+    val size = Expression.get(BUBBLE_SIZE)
+    val clear = Expression.get(BUBBLE_CLEAR)
+    // A single photo is the same bubble as a group, with the count 1.
+    style.addLayer(CircleLayer(PHOTO_BUBBLES, PHOTO_SOURCE).apply {
         setProperties(
-            PropertyFactory.circleColor(sage), PropertyFactory.circleRadius(23f),
+            PropertyFactory.circleColor(sage), PropertyFactory.circleRadius(Expression.product(Expression.literal(23f), size)),
             PropertyFactory.circleStrokeColor(ink), PropertyFactory.circleStrokeWidth(3f),
-        )
-    })
-    style.addLayer(CircleLayer(PHOTO_POINTS, PHOTO_SOURCE).apply {
-        setFilter(Expression.not(Expression.has("point_count")))
-        setProperties(
-            PropertyFactory.circleColor(sage), PropertyFactory.circleRadius(10f),
-            PropertyFactory.circleStrokeColor(ink), PropertyFactory.circleStrokeWidth(3f),
+            PropertyFactory.circleOpacity(clear), PropertyFactory.circleStrokeOpacity(clear),
         )
     })
     style.addLayer(SymbolLayer(PHOTO_COUNTS, PHOTO_SOURCE).apply {
-        setFilter(Expression.has("point_count"))
         setProperties(
-            PropertyFactory.textField(Expression.toString(Expression.get("point_count_abbreviated"))),
+            PropertyFactory.textField(Expression.get(BUBBLE_LABEL)),
             PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
-            PropertyFactory.textSize(13f), PropertyFactory.textColor(ink),
+            PropertyFactory.textSize(Expression.product(Expression.literal(13f), size)), PropertyFactory.textColor(ink),
+            PropertyFactory.textOpacity(clear),
             PropertyFactory.textAllowOverlap(true), PropertyFactory.textIgnorePlacement(true),
         )
     })

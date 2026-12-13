@@ -55,8 +55,10 @@ import kotlinx.coroutines.launch
  * The app's bottom sheet. Every sheet is built with it, so they all behave alike where Material's own sheet does not
  * do what the app wants:
  *
- * - **Scrolling stays inside.** A scroll that reaches the start of the content ends there instead of dragging the
- *   sheet down or closing it (see [SheetScrollGuard]).
+ * - **A swipe moves the sheet or its content, not both.** A scroll that reaches the start of the content ends there
+ *   instead of dragging the sheet down or closing it. A swipe that lifts the sheet from half height ends where the
+ *   sheet stops. Material scrolled the content with what was left and set it sliding, so a quick tap right after only
+ *   stopped it. Scrolling then takes a swipe of its own (see [SheetScrollGuard]).
  * - **It stops below the status bar.** Material lets a tall sheet slide under the status bar and pads its content by
  *   however much of the bar it covers. That padding changes with the sheet's position, so a sheet that nearly fills
  *   the screen changed height while it was dragged and jumped up and down. Here the room for the status bar is kept
@@ -71,6 +73,10 @@ import kotlinx.coroutines.launch
  *   it finishes sliding away by itself, and opening it again in that time brings it back.
  * - **A swipe down works from the start.** Material only lets the sheet be dragged once it has finished opening,
  *   about half a second, and ignores a swipe before that. Here a swipe down while it opens sends it away.
+ * - **A tap counts while the sheet settles.** After a drag Material lets the sheet spring into place, up to half a
+ *   second, and takes any touch on it meanwhile as the start of a new drag: a quick tap on what it shows did nothing.
+ *   Here it cannot be caught while it settles. A tap presses what it hits, and a swipe down takes the sheet a step
+ *   down: to half height from full height where it has one, otherwise away.
  * - **Swiped away as quickly as closed.** Material lets a swiped sheet settle with the slow spring it opens with, about
  *   half a second; here it leaves with the quick motion of the close button and Back.
  * - **A double tap opens it.** The second tap of a double tap on what opens the sheet arrives as the sheet comes up:
@@ -152,7 +158,11 @@ internal fun GallerySheet(
     val guard = remember { SheetScrollGuard() }
     val scope = rememberCoroutineScope()
     // On the handle and the content: the modifier given to Material stays where the sheet rests, not where it slides.
-    val swipeAway = Modifier.swipeAwayWhileOpening(sheetState, ignoreTaps = { justOpened }) { scope.launch { sheetState.hide() } }
+    // Settling at full height, a sheet that also rests at half height goes there, as a short swipe down at rest takes it.
+    val swipeDown = Modifier.swipeDownWhileSettling(sheetState, ignoreTaps = { justOpened }) {
+        val halfway = sheetState.isVisible && sheetState.targetValue == SheetValue.Expanded && sheetState.hasPartiallyExpandedState
+        scope.launch { if (halfway) sheetState.partialExpand() else sheetState.hide() }
+    }
     // Until the window's own dimming is off, the scrim keeps Material's strength, so the two never add up to more.
     var windowDimmed by remember { mutableStateOf(true) }
     ModalBottomSheet(
@@ -166,14 +176,20 @@ internal fun GallerySheet(
                 if (!sheetState.isVisible) dismiss()
             }
         },
-        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).then(modifier),
+        // Material's own handling of scrolls comes after the modifier given to it: from outside it, the guard learns
+        // how much of a swipe moved the sheet.
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).then(modifier)
+            .nestedScroll(guard.sheetConnection),
         sheetState = sheetState,
+        // Material takes any touch on a moving sheet as the start of a drag: a tap while it sprang into place after a
+        // drag pressed nothing. Its gestures rest for that moment; [swipeDownWhileSettling] answers a swipe down instead.
+        sheetGesturesEnabled = !sheetState.isSettling,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = true, shouldDismissOnClickOutside = !justOpened),
         containerColor = containerColor,
         tonalElevation = 0.dp,
         scrimColor = if (windowDimmed) BottomSheetDefaults.ScrimColor else BottomSheetDefaults.ScrimColor.copy(alpha = SheetScrimAlpha),
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
-        dragHandle = { Box(swipeAway) { BottomSheetDefaults.DragHandle() } },
+        dragHandle = { Box(swipeDown) { BottomSheetDefaults.DragHandle() } },
     ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         // Right after the first composition, which runs while the window is being attached: before its first frame,
@@ -189,7 +205,7 @@ internal fun GallerySheet(
             val flags = if (open) 0 else SlidingAwayFlags
             if (window != null && (window.attributes.flags and SlidingAwayFlags) != flags) window.setFlags(flags, SlidingAwayFlags)
         }
-        Column(swipeAway.nestedScroll(guard.connection), content = content)
+        Column(swipeDown.nestedScroll(guard.connection), content = content)
     }
 }
 
@@ -220,20 +236,28 @@ internal fun <T : Any> rememberLastNonNull(value: T?): T? {
 }
 
 /**
- * A swipe down on a sheet that is still opening calls [onSwipeAway]. Material's own dragging starts only once the
- * sheet has finished opening, so until then nothing else answers it. From that point the gesture belongs to the
- * sheet: the content neither scrolls with it nor counts it as a tap. (A fling of the content would also reach Material,
- * which settles it as if from closed and sends the sheet back up.) A tap that starts while [ignoreTaps] is true
- * presses nothing.
+ * Open and moving to a place where it stays open: springing into place after a drag, or opened again while it slid
+ * away. (While it first opens it does not count as visible yet.)
  */
 @OptIn(ExperimentalMaterial3Api::class)
-private fun Modifier.swipeAwayWhileOpening(sheetState: SheetState, ignoreTaps: () -> Boolean, onSwipeAway: () -> Unit) =
+private val SheetState.isSettling: Boolean
+    get() = isAnimationRunning && targetValue != SheetValue.Hidden && isVisible
+
+/**
+ * A swipe down calls [onSwipeDown] while Material's own dragging is off: while the sheet opens (Material lets it be
+ * dragged only once it has finished opening) and while it settles into place (see [GallerySheet]). Nothing else answers
+ * it then. From that point the gesture belongs to the sheet: the content neither scrolls with it nor counts it as a
+ * tap. (A fling of the content would also reach Material, which settles it as if from closed and sends the sheet
+ * back up.) A tap that starts while [ignoreTaps] is true presses nothing.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun Modifier.swipeDownWhileSettling(sheetState: SheetState, ignoreTaps: () -> Boolean, onSwipeDown: () -> Unit) =
     pointerInput(sheetState) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (sheetState.isVisible || sheetState.targetValue == SheetValue.Hidden && sheetState.isAnimationRunning) {
-            return@awaitEachGesture
-        }
+        // Material drags an open sheet that is not settling; one that slides away is past swiping.
+        val leaving = sheetState.targetValue == SheetValue.Hidden && sheetState.isAnimationRunning
+        if (sheetState.isVisible && !sheetState.isSettling || leaving) return@awaitEachGesture
         val ignoredTap = ignoreTaps()
         var travelled = 0f
         while (true) {
@@ -249,7 +273,7 @@ private fun Modifier.swipeAwayWhileOpening(sheetState: SheetState, ignoreTaps: (
             }
             if (travelled < -viewConfiguration.touchSlop) return@awaitEachGesture
         }
-        onSwipeAway()
+        onSwipeDown()
         var event = currentEvent
         while (true) {
             event.changes.forEach { it.consume() }
@@ -277,24 +301,44 @@ private const val SlidingAwayFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCHAB
 private const val SheetScrimAlpha = 0.73f
 
 /**
- * Keeps a scroll inside a sheet from carrying on into the sheet itself. Material's sheet takes whatever its content
- * leaves over: content scrolled back to its start drags the sheet down, and what is left of a flick closes it. Here a
- * gesture that moved the content ends at the content's edge. Closing the sheet takes a swipe of its own: one that
- * starts where nothing is left to scroll back, or on the handle. A sheet whose content does not scroll at all is
- * left as it is.
+ * Lets one swipe move a sheet or its content, not first one and then the other. Material's sheet shares a swipe with
+ * its content. Content scrolled back to its start drags the sheet down, and what is left of a flick closes it. A swipe
+ * that lifts the sheet from half height scrolls the content with what is left once the sheet is up, and sets it
+ * coasting. Here a gesture that moved the content ends at the content's edge, and one that lifted the sheet ends where
+ * the sheet stops. Closing the sheet takes a swipe of its own, one that starts where nothing is left to scroll back or
+ * on the handle, and so does scrolling the content of a sheet just lifted. A sheet whose content does not scroll at
+ * all is left as it is.
  *
- * Attach [connection] between the sheet and its content with `Modifier.nestedScroll`.
+ * Attach [connection] between the sheet and its content with `Modifier.nestedScroll`, and [sheetConnection] outside
+ * the sheet's own handling of scrolls: on the modifier given to Material, which comes before its own.
  */
 internal class SheetScrollGuard {
     /** Whether the content has moved since the finger went down. */
     private var contentMoved = false
 
+    /** Whether the sheet has moved with the finger since it went down. */
+    private var sheetMoved = false
+
     /** The finger has lifted and the content may still be coasting. */
     private var coasting = false
 
-    /** The finger moves. If it caught the content while that was still coasting, a new gesture starts here. */
-    fun fingerMoved() {
-        if (coasting) { coasting = false; contentMoved = false }
+    /** What a scroll on its way to the content offered the sheet, until the content's side hears of it. */
+    private var offered = Float.NaN
+
+    /** A scroll by [delta] reaches the sheet, which takes its share before the content. */
+    fun offered(delta: Float) { offered = delta }
+
+    /**
+     * The finger moves, and the sheet has left [left] of what it was [offered]. If the finger caught the content while
+     * that was still coasting, a new gesture starts here. Returns how much of [left] is kept from the content: on the
+     * way up, all of it once the sheet has moved, so a swipe that lifts the sheet does not scroll the content on.
+     */
+    fun fingerMoved(left: Float): Float {
+        if (coasting) { coasting = false; contentMoved = false; sheetMoved = false }
+        // With no word from outside the sheet, it counts as not moved.
+        if (!offered.isNaN() && left != offered) sheetMoved = true
+        offered = Float.NaN
+        return if (sheetMoved && left < 0f) left else 0f
     }
 
     /** The content took [consumed] of a scroll and left [left]. Returns how much of [left] is kept from the sheet. */
@@ -303,7 +347,11 @@ internal class SheetScrollGuard {
         return if (contentMoved) left else 0f
     }
 
-    fun fingerLifted() { coasting = true }
+    /** The finger lifts with [left] speed the sheet did not take. Returns how much of it is kept from the content. */
+    fun fingerLifted(left: Float): Float {
+        coasting = true
+        return if (sheetMoved && left < 0f) left else 0f
+    }
 
     /**
      * The gesture is over with [left] speed to spare. Returns how much of it is kept from the sheet. Only movement
@@ -312,25 +360,30 @@ internal class SheetScrollGuard {
     fun settled(left: Float): Float {
         val keep = contentMoved
         contentMoved = false
+        sheetMoved = false
         coasting = false
         return if (keep) left else 0f
     }
 
+    /** Between the sheet and its content. */
     val connection = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.UserInput) fingerMoved()
-            return Offset.Zero
-        }
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+            if (source == NestedScrollSource.UserInput) Offset(0f, fingerMoved(available.y)) else Offset.Zero
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
             Offset(0f, scrolled(consumed.y, available.y))
 
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            fingerLifted()
-            return Velocity.Zero
-        }
+        override suspend fun onPreFling(available: Velocity): Velocity = Velocity(0f, fingerLifted(available.y))
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
             Velocity(0f, settled(available.y))
+    }
+
+    /** Outside the sheet's own handling of scrolls: hears of each scroll before the sheet takes its share. */
+    val sheetConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            offered(available.y)
+            return Offset.Zero
+        }
     }
 }

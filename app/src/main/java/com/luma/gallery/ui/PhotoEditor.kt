@@ -44,7 +44,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Undo
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -86,7 +85,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -188,7 +186,7 @@ fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (Uri) -> Unit) {
         if (edits != PhotoEdits()) confirmDiscard = true else onDismiss()
     }
 
-    Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GalleryDialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val dark = LocalGalleryDarkTheme.current
         SideEffect {
@@ -344,7 +342,7 @@ fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (Uri) -> Unit) {
                 }
             }
         }
-        if (confirmDiscard) AlertDialog(onDismissRequest = { confirmDiscard = false }, modifier = Modifier.testTag("editor-discard-dialog"),
+        if (confirmDiscard) GalleryAlertDialog(onDismissRequest = { confirmDiscard = false }, modifier = Modifier.testTag("editor-discard-dialog"),
             title = { Text(stringResource(R.string.editor_discard_title)) },
             text = { Text(stringResource(R.string.editor_discard_message)) },
             confirmButton = { TextButton(onClick = { confirmDiscard = false; onDismiss() }, modifier = Modifier.testTag("editor-discard")) { Text(stringResource(R.string.editor_discard)) } },

@@ -1,5 +1,6 @@
 package com.luma.gallery.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,8 +28,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * How [GallerySheet] differs from Material's sheet: scrolling stays inside, closing is reported as the sheet starts to
- * slide away, and a swipe down works while it opens. The scrolling test fails with a plain `ModalBottomSheet`.
+ * How [GallerySheet] differs from Material's sheet: a swipe moves the sheet or its content, not both, closing is
+ * reported as the sheet starts to slide away, a swipe down works while it opens, and a tap counts while it settles. The
+ * scrolling tests fail with a plain `ModalBottomSheet`.
  */
 class GallerySheetTest {
     @get:Rule val compose = createComposeRule()
@@ -227,6 +229,127 @@ class GallerySheetTest {
         compose.waitForIdle()
         compose.onNodeWithTag("content").assertDoesNotExist()
         assertEquals(1, dismissals)
+    }
+
+    /**
+     * After a drag Material lets the sheet spring back into place and took any touch on it meanwhile as the start of a
+     * new drag: a quick tap on what the sheet showed pressed nothing. Here the tap counts.
+     */
+    @Test fun aTapWhileTheSheetSettlesAfterADragPressesWhatItHits() {
+        var clicks = 0
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                Sheet {
+                    Text("Sheet", Modifier.fillMaxWidth().clickable { clicks++ }.padding(48.dp).testTag("content"))
+                }
+            }
+        }
+        compose.waitForIdle()
+        val content = compose.onNodeWithTag("content")
+        val restingTop = content.fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.autoAdvance = false
+        // A short, slow drag down, too little to close the sheet: it springs back.
+        content.performTouchInput { swipeDown(startY = centerY, endY = centerY + 100f, durationMillis = 600) }
+        // A few frames into the spring back, once the sheet has redrawn as settling.
+        compose.mainClock.advanceTimeBy(48)
+        assertTrue("The drag did not move the sheet", content.fetchSemanticsNode().boundsInRoot.top > restingTop + 10f)
+        content.performTouchInput { click(center) }
+        compose.mainClock.advanceTimeBy(32)
+        assertEquals("A tap while the sheet settled pressed nothing", 1, clicks)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("The sheet did not settle where it rests", restingTop, content.fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
+
+    /** While the sheet settles Material's own dragging is off: a swipe down still sends the sheet away. */
+    @Test fun aSwipeDownWhileTheSheetSettlesClosesIt() {
+        var open by mutableStateOf(true)
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                GallerySheet(open, onDismiss = { open = false }) {
+                    Text("Sheet", Modifier.fillMaxWidth().padding(48.dp).testTag("content"))
+                }
+            }
+        }
+        compose.waitForIdle()
+        val content = compose.onNodeWithTag("content")
+        compose.mainClock.autoAdvance = false
+        content.performTouchInput { swipeDown(startY = centerY, endY = centerY + 100f, durationMillis = 600) }
+        compose.mainClock.advanceTimeBy(48)
+        content.performTouchInput { swipeDown(startY = centerY, endY = centerY + 300f, durationMillis = 60) }
+        compose.mainClock.advanceTimeBy(32)
+        assertFalse("A swipe down while the sheet settled did not close it", open)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithTag("content").assertDoesNotExist()
+    }
+
+    /**
+     * A sheet that rests at half height as well, settling at full height: a swipe down takes it to half height, as a
+     * short swipe down at rest does, rather than closing it.
+     */
+    @Test fun aSwipeDownWhileATallSheetSettlesAtFullHeightTakesItToHalfHeight() {
+        var open by mutableStateOf(true)
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                GallerySheet(open, onDismiss = { open = false }, skipPartiallyExpanded = false) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("content")) {
+                        repeat(40) { Text("Row $it", Modifier.padding(16.dp)) }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val content = compose.onNodeWithTag("content")
+        val halfTop = content.fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.autoAdvance = false
+        // From half height the sheet goes up with the finger, well past the point from which it settles at full height.
+        content.performTouchInput { swipeUp(startY = top + 600f, endY = top + 200f, durationMillis = 200) }
+        compose.mainClock.advanceTimeBy(48)
+        assertTrue("The swipe up did not move the sheet", content.fetchSemanticsNode().boundsInRoot.top < halfTop - 100f)
+        content.performTouchInput { swipeDown(startY = top + 200f, endY = top + 500f, durationMillis = 60) }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue("A swipe down while the sheet settled at full height closed it", open)
+        assertEquals("The sheet did not come to rest at half height", halfTop, content.fetchSemanticsNode().boundsInRoot.top, 2f)
+    }
+
+    /**
+     * A sheet that rests at half height as well: one long, quick swipe up lifts it to full height and ends there.
+     * Material scrolled the content with what was left and set it sliding, so a quick tap right after only stopped it.
+     * Scrolling takes a swipe of its own.
+     */
+    @Test fun aSwipeThatLiftsATallSheetLeavesItsContentStill() {
+        val scroll = ScrollState(0)
+        var tapped: Int? = null
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                GallerySheet(open = true, onDismiss = {}, skipPartiallyExpanded = false) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(scroll).testTag("content")) {
+                        repeat(40) { row -> Text("Row $row", Modifier.fillMaxWidth().clickable { tapped = row }.padding(16.dp)) }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val content = compose.onNodeWithTag("content")
+        val halfTop = content.fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.autoAdvance = false
+        // From just below the sheet's top to the top of the screen: much further than the sheet can go.
+        content.performTouchInput { swipeUp(startY = top + 300f, endY = top - halfTop + 50f, durationMillis = 150) }
+        compose.mainClock.advanceTimeBy(48)
+        assertTrue("The swipe did not lift the sheet", content.fetchSemanticsNode().boundsInRoot.top < halfTop - 500f)
+        assertEquals("What was left of the swipe scrolled the content", 0, scroll.value)
+        compose.onNodeWithText("Row 2").performClick()
+        compose.mainClock.advanceTimeBy(32)
+        assertEquals("A tap right after the swipe pressed nothing", 2, tapped)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals("The content slid on after the swipe", 0, scroll.value)
+        // At full height a swipe scrolls the content.
+        content.performTouchInput { swipeUp(startY = top + 900f, endY = top + 300f, durationMillis = 300) }
+        compose.waitForIdle()
+        assertTrue("A swipe at full height did not scroll the content", scroll.value > 0)
     }
 
     /** Closed by the caller, as by its close button: the sheet slides away showing what it showed, then goes. */

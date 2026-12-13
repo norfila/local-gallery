@@ -2,6 +2,7 @@ package com.luma.gallery.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -45,7 +46,10 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 
-/** Uses native online maps, including a real satellite tile, and checks that their GPS pins work. */
+/** The count line of the sheet of a place with one photo. */
+private const val PLACE_OF_ONE = "1 photo around this location"
+
+/** Uses native online maps, including a real satellite tile, and checks that their photo bubbles work. */
 class MapStylesUiTest {
     @get:Rule val compose = createComposeRule()
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -89,7 +93,7 @@ class MapStylesUiTest {
         assertEquals(false, choice.get())
     }
 
-    @Test fun simpleAndSatelliteKeepThePhotoPinInteractive() {
+    @Test fun simpleAndSatelliteKeepTheSinglePhotoBubbleInteractive() {
         val openedPhoto = AtomicReference<String?>(null)
         compose.setContent {
             GalleryTheme(ThemeMode.LIGHT) {
@@ -106,20 +110,51 @@ class MapStylesUiTest {
         compose.onNodeWithText("Your photo atlas").assertDoesNotExist()
         compose.onNodeWithTag("map-style-simple").assertIsSelected()
         awaitRenderedMap()
-        compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
-        compose.waitUntil(5_000) { openedPhoto.get() == photo.uri }
+        compose.waitUntil("a count on the single photo's bubble", 10_000) { countShownAtCenter() }
         capture("map-simple-light")
+        openSinglePhotoFromItsBubble(openedPhoto)
 
-        openedPhoto.set(null)
         compose.onNodeWithTag("map-style-satellite").performClick()
         compose.onNodeWithTag("map-style-satellite").assertIsSelected()
         awaitRenderedMap()
         compose.onNodeWithText(SATELLITE_CREDIT).assertExists()
         compose.onNodeWithText(SATELLITE_DATA_CREDIT).assertExists()
         compose.onNodeWithText("1 photo on the map").assertExists()
-        compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
-        compose.waitUntil(5_000) { openedPhoto.get() == photo.uri }
+        compose.waitUntil("a count on the single photo's bubble", 10_000) { countShownAtCenter() }
         capture("map-satellite-light")
+        openSinglePhotoFromItsBubble(openedPhoto)
+    }
+
+    /**
+     * A tap on the single photo's bubble in the middle of the map shows the photo in the place's sheet rather than
+     * opening it; a tap there opens it. The sheet is closed again afterwards.
+     */
+    private fun openSinglePhotoFromItsBubble(openedPhoto: AtomicReference<String?>) {
+        openedPhoto.set(null)
+        compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(PLACE_OF_ONE).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("The bubble opened the photo instead of the place's sheet", null, openedPhoto.get())
+        compose.onNodeWithContentDescription(photo.name).performClick()
+        compose.waitUntil(5_000) { openedPhoto.get() == photo.uri }
+        compose.onNodeWithContentDescription("Close photos at this place").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(PLACE_OF_ONE).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Whether the photo bubble in the middle of the map, a single photo's, shows a count. */
+    private fun countShownAtCenter(): Boolean {
+        var shown = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val mapView = resumedMapView()
+            // Ready by now, so this answers at once.
+            mapView.getMapAsync { map ->
+                val radius = 20 * mapView.resources.displayMetrics.density
+                val x = mapView.width / 2f
+                val y = mapView.height / 2f
+                shown = map.queryRenderedFeatures(RectF(x - radius, y - radius, x + radius, y + radius), "luma-photo-counts")
+                    .any { it.hasProperty("photo_uri") }
+            }
+        }
+        return shown
     }
 
     @Test fun selectedStyleSurvivesLeavingTheMap() {
@@ -138,7 +173,7 @@ class MapStylesUiTest {
         compose.onNodeWithTag("map-style-satellite").assertIsSelected()
     }
 
-    @Test fun maximizeRetainsCameraAndInteractivePhotoPinThenBackRestoresEmbeddedMap() {
+    @Test fun maximizeRetainsCameraAndInteractivePhotoBubbleThenBackRestoresEmbeddedMap() {
         val openedPhoto = AtomicReference<String?>(null)
         compose.setContent {
             GalleryTheme(ThemeMode.LIGHT) {
@@ -185,9 +220,15 @@ class MapStylesUiTest {
             assertEquals(14.0, camera.zoom, 0.01)
             nativeMap.get().moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(photo.latitude!!, photo.longitude!!), 14.0))
         }
+        // Over the full-screen map the bubble shows the place's sheet; Back closes the sheet, then restores the map.
         compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
-        compose.waitUntil(5_000) { openedPhoto.get() == photo.uri }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(PLACE_OF_ONE).fetchSemanticsNodes().isNotEmpty() }
         capture("map-maximized")
+        compose.onNodeWithContentDescription(photo.name).performClick()
+        compose.waitUntil(5_000) { openedPhoto.get() == photo.uri }
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(PLACE_OF_ONE).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("full-screen-map").assertIsDisplayed()
         Espresso.pressBack()
         compose.onNodeWithTag("full-screen-map").assertDoesNotExist()
         compose.onNodeWithContentDescription("Maximize map").assertIsDisplayed()

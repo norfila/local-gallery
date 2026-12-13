@@ -222,7 +222,7 @@ internal fun AlbumOptionsSheet(album: Album?, onDismiss: () -> Unit, onRename: (
 
 @Composable
 internal fun WidgetSizeDialog(onDismiss: () -> Unit, onChoose: (AlbumWidgetSize) -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.widget_size_title)) }, containerColor = MaterialTheme.colorScheme.surface,
+    GalleryAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.widget_size_title)) }, containerColor = MaterialTheme.colorScheme.surface,
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.widget_size_message))
             AlbumWidgetSize.entries.chunked(2).forEach { sizes -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

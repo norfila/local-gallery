@@ -27,6 +27,7 @@ fun GalleryTheme(
     palette: ColorPalette = ColorPalette.SAGE,
     pureBlack: Boolean = false,
     roundedPhotoCorners: Boolean = false,
+    animations: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val dark = when (mode) {
@@ -39,7 +40,7 @@ fun GalleryTheme(
     val colors = palette.colorScheme(context, dark, pureBlack)
     val viewerAccent = if (dark) colors.primary else palette.colorScheme(context, dark = true).primary
     CompositionLocalProvider(LocalGalleryDarkTheme provides dark, LocalRoundedPhotoCorners provides roundedPhotoCorners,
-        LocalViewerAccent provides viewerAccent) {
+        LocalViewerAccent provides viewerAccent, LocalAnimations provides animations) {
     MaterialTheme(
         colorScheme = colors,
         typography = Typography(

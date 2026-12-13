@@ -7,7 +7,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,7 +87,7 @@ internal fun rememberDeleteAction(onDeleted: (Set<String>) -> Unit, onMessage: (
 
     confirming?.let { photos ->
         val count = photos.size
-        AlertDialog(
+        GalleryAlertDialog(
             onDismissRequest = { confirming = null },
             title = { Text(pluralStringResource(R.plurals.delete_permanently_title, count, count)) },
             text = { Text(stringResource(if (MediaBin.supported) R.string.delete_permanently_hidden_message else R.string.delete_permanently_message)) },

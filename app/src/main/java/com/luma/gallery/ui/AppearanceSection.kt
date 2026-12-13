@@ -20,9 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +64,10 @@ internal fun AppearanceSection(
     onMode: (ThemeMode) -> Unit,
     onPalette: (ColorPalette) -> Unit,
     onPureBlack: (Boolean) -> Unit,
+    animations: Boolean,
+    onAnimations: (Boolean) -> Unit,
+    sharpZoom: Boolean,
+    onSharpZoom: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val current = palette.inEffect()
@@ -93,6 +99,12 @@ internal fun AppearanceSection(
             tag = { "palette-${it.name.lowercase()}" },
         ) { option -> PaletteSwatch(option.colorScheme(context, inDark), fromWallpaper = option == ColorPalette.SYSTEM) }
     }
+    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    SwitchRow(stringResource(R.string.settings_animations), Icons.Outlined.Animation, animations, "animations", onAnimations,
+        subtitle = stringResource(R.string.settings_animations_subtitle))
+    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    SwitchRow(stringResource(R.string.settings_sharp_zoom), Icons.Outlined.ZoomIn, sharpZoom, "sharp-zoom", onSharpZoom,
+        subtitle = stringResource(R.string.settings_sharp_zoom_subtitle))
 }
 
 /** The small grey title over a group of choices inside the card. */

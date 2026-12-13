@@ -141,16 +141,27 @@ class MediaRepository(context: Context) : Closeable {
     private fun locationAllowed() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
         appContext.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    /** Enrich a row lazily. A corrupt or unsupported image remains visible in the gallery. */
+    /** Enrich a row lazily: from the cache while the file is unchanged, otherwise read and kept there. */
     suspend fun loadMetadata(photo: Photo): Photo = withContext(Dispatchers.IO) {
+        cache.find(photo, locationAllowed())?.let { return@withContext it }
+        readMetadata(photo).also { saveMetadata(listOf(it)) }.photo
+    }
+
+    /** Details read from a file, and whether to keep them: a file that could not be opened is read again next time. */
+    class MetadataRead(val photo: Photo, val keep: Boolean, val locationAllowed: Boolean)
+
+    /**
+     * Reads a photo's details from its file, without looking in the cache or saving them. The library scan has just
+     * matched the whole cache in one query, so it reads only what was missing and keeps the results with [saveMetadata],
+     * many at a time. A corrupt or unsupported image remains visible in the gallery.
+     */
+    suspend fun readMetadata(photo: Photo): MetadataRead = withContext(Dispatchers.IO) {
         coroutineContext.ensureActive()
         val locationAllowed = locationAllowed()
-        cache.find(photo, locationAllowed)?.let { return@withContext it }
         if (photo.isVideo) {
             val video = VideoMetadataReader.read(appContext, Uri.parse(photo.uri), locationAllowed)
             val enriched = video?.applyTo(photo)?.copy(metadataLoaded = true) ?: photo.copy(metadataLoaded = true)
-            if (video != null) cache.save(enriched, locationAllowed)
-            return@withContext enriched
+            return@withContext MetadataRead(enriched, keep = video != null, locationAllowed)
         }
         val uri = Uri.parse(photo.uri)
         val originalUri = if (locationAllowed && uri.authority == MediaStore.AUTHORITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -193,9 +204,11 @@ class MediaRepository(context: Context) : Closeable {
             metadataLoaded = true,
         )
         // Do not persist a transient provider/open failure. Retry on the next library refresh.
-        if (exif != null || legacyRating != null || dimensions != null) cache.save(enriched, locationAllowed)
-        enriched
+        MetadataRead(enriched, keep = exif != null || legacyRating != null || dimensions != null, locationAllowed)
     }
+
+    /** Keeps the details worth keeping, all in one transaction: one write to storage instead of one per photo. */
+    suspend fun saveMetadata(reads: List<MetadataRead>) = withContext(Dispatchers.IO) { cache.saveAll(reads.filter { it.keep }) }
 
     /** Header-only dimensions keep unindexed images out of full-size bitmap decoding. */
     private fun readDimensions(uri: Uri, exif: ExifInterface?): Pair<Int, Int>? {
@@ -289,6 +302,9 @@ private class MetadataCache(context: Context) : SQLiteOpenHelper(context, "photo
         """.trimIndent())
     }
 
+    // Dropping the table makes every user read all photo details again after the update, which takes minutes in a large
+    // library. When the columns change next, migrate the rows instead (ALTER TABLE ... ADD COLUMN with a default) and
+    // drop only what cannot be carried over.
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         db.execSQL("DROP TABLE IF EXISTS metadata")
         onCreate(db)
@@ -354,18 +370,30 @@ private class MetadataCache(context: Context) : SQLiteOpenHelper(context, "photo
         )
     }
 
-    fun save(photo: Photo, locationAllowed: Boolean) {
+    /** All rows in one transaction, so a scan writes to storage once per batch rather than once per photo. */
+    fun saveAll(reads: List<MediaRepository.MetadataRead>) {
+        if (reads.isEmpty()) return
         runCatching {
-            val values = ContentValues().apply {
-                put("uri", photo.uri); put("modified", photo.dateModified); put("size", photo.size)
-                put("location_allowed", if (locationAllowed) 1 else 0); put("rating", photo.embeddedRating)
-                put("camera", photo.camera); put("lens", photo.lens); put("iso", photo.iso)
-                put("aperture", photo.aperture); put("focal_length", photo.focalLength); put("exposure", photo.exposureSeconds)
-                put("latitude", photo.latitude); put("longitude", photo.longitude)
-                put("duration", photo.durationMillis); put("width", photo.width); put("height", photo.height)
-                put("date_taken", photo.dateTaken)
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                for (read in reads) {
+                    val photo = read.photo
+                    val values = ContentValues().apply {
+                        put("uri", photo.uri); put("modified", photo.dateModified); put("size", photo.size)
+                        put("location_allowed", if (read.locationAllowed) 1 else 0); put("rating", photo.embeddedRating)
+                        put("camera", photo.camera); put("lens", photo.lens); put("iso", photo.iso)
+                        put("aperture", photo.aperture); put("focal_length", photo.focalLength); put("exposure", photo.exposureSeconds)
+                        put("latitude", photo.latitude); put("longitude", photo.longitude)
+                        put("duration", photo.durationMillis); put("width", photo.width); put("height", photo.height)
+                        put("date_taken", photo.dateTaken)
+                    }
+                    db.insertWithOnConflict("metadata", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            writableDatabase.insertWithOnConflict("metadata", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
 

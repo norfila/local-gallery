@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -40,7 +39,7 @@ import com.luma.gallery.data.Photo
 @Composable
 internal fun DestinationPage(title: String, tag: String, onClose: () -> Unit, closeEnabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val dark = LocalGalleryDarkTheme.current
-    Dialog(onDismissRequest = { if (closeEnabled) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GalleryDialog(onDismissRequest = { if (closeEnabled) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // The page paints behind the system bars like the rest of the app, so their icons follow its appearance.
         val view = LocalView.current
         SideEffect {
