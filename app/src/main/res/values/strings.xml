@@ -840,7 +840,6 @@
     <string name="filter_add_action">Add filter</string>
     <string name="filter_comparison">Comparison</string>
     <string name="filter_choose_comparison">Choose comparison</string>
-    <string name="filter_apply">Apply filters</string>
     <string name="op_before">Before</string>
     <string name="op_on_or_before">On or before</string>
     <string name="op_on">On</string>

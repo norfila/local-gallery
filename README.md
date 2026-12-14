@@ -16,7 +16,7 @@ A calm, fast gallery for the photos and videos on your Android phone. Everything
 - Map of where photos were taken, with a simple and a satellite view
 - Photos grouped by country, worked out on the phone without an online service
 - Albums without copying files, linked folders and home-screen widgets
-- Viewer with zoom, video playback, animated GIFs and full photo details
+- Viewer with sharp zoom, video playback, animated GIFs and full photo details
 - Crop, rotate and draw on a copy; move files between folders with undo
 - Bin with restore (Android 11+) and a separate page for hidden media
 - Light, dark or pure black, ten color palettes, in English or German

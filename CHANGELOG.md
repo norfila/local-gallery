@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.25.0] - 2026-12-14
+
+### Added
+- Sharp zoom: zoomed in, the part of a photo on screen sharpens a moment after you stop, read from the file at full detail, and you can zoom to twice the photo's real size (at least 5×). It works for JPEG, PNG and WebP photos. **Settings / Appearance / Sharp zoom** turns it off.
+- **Settings / Appearance / Animations** (on by default): Settings and the bin slide up from the bottom, other pages and dialogs fade. Switched off, they appear at once.
+- Closing a photo or video: swiped down, it follows your finger, shrinks and flies back into its small picture in the library. It follows that small picture when the page is scrolled meanwhile, and the page reacts to a tap from the moment you let go.
+- Map:
+  - Bubbles fly apart and together as they split and merge.
+  - The maximized map grows in and shrinks back, and the map stays in view while it changes size. Before, it was empty for a moment.
+
+### Changed
+- Zoomed in, dragging moves a photo up to its edges and never past them.
+- A tap on a page that is still moving a little after a swipe opens the photo under your finger. On a page that is still fast, a tap only stops it, as before.
+- The neighbours of an opened photo are prepared ahead, so paging to them shows them sooner.
+- Small pictures appear softly when they have to be read first, and the library is read faster at start.
+- The widget sizes are offered as the shapes they take on the home screen.
+
+### Fixed
+- An album just opened showed the library's first photos for a moment.
+- A video showed its first picture stretched over the whole screen for a moment when it was opened.
+- Selecting several photos with a long press and a drag missed photos at the right edge of the last column.
+
 ## [0.24.1] - 2026-12-11
 
 ### Fixed

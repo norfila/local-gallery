@@ -381,22 +381,6 @@ private fun ComparisonChoice(field: MetadataField, selected: CompareOp, onSelect
     }
 }
 
-/** Compatibility entry point; search embeds the catalog directly. */
-@Composable
-fun MetadataFilterSheet(open: Boolean, query: PhotoQuery, photos: List<Photo>, onApply: (PhotoQuery) -> Unit, onDismiss: () -> Unit, favorites: List<FavoriteFilter> = emptyList(), onToggleFavorite: ((PhotoQuery) -> Unit)? = null, onManageFavorites: () -> Unit = {}) {
-    var current by remember(query) { mutableStateOf(query) }
-    GallerySheet(open, onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.94f).imePadding()) {
-            Text(stringResource(R.string.search_all_filters), Modifier.padding(horizontal = 22.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-            MetadataFilterCatalog(current, photos, { current = it }, favorites, { onToggleFavorite?.invoke(it) }, Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { current = PhotoQuery(search = current.search) }) { Text(stringResource(R.string.filters_clear)) }
-                Spacer(Modifier.weight(1f)); Button(onClick = { onApply(current) }) { Text(stringResource(R.string.filter_apply)) }
-            }
-        }
-    }
-}
-
 private fun targetId(target: FilterTarget): String = when (target) { is FilterTarget.Numeric -> target.field.name; FilterTarget.Camera -> "CAMERA"; FilterTarget.Folder -> "FOLDER"; FilterTarget.Location -> "LOCATION"; FilterTarget.Favorite -> "FAVORITE" }
 private fun targetLabel(target: FilterTarget, resources: Resources): String = resources.getString(when (target) {
     is FilterTarget.Numeric -> target.field.labelRes; FilterTarget.Camera -> R.string.meta_camera; FilterTarget.Folder -> R.string.meta_folder; FilterTarget.Location -> R.string.section_location; FilterTarget.Favorite -> R.string.nav_favorites

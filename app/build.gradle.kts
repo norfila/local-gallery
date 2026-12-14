@@ -13,8 +13,8 @@ android {
         applicationId = "com.luma.gallery"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.24.1"
+        versionCode = 32
+        versionName = "0.25.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // The app's languages. Library resources in other languages are left out, so every screen is in the

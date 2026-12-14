@@ -834,7 +834,6 @@
     <string name="filter_add_action">Filter hinzufügen</string>
     <string name="filter_comparison">Vergleich</string>
     <string name="filter_choose_comparison">Vergleich wählen</string>
-    <string name="filter_apply">Filter anwenden</string>
     <string name="op_before">Vor</string>
     <string name="op_on_or_before">Am oder vor</string>
     <string name="op_on">Am</string>
