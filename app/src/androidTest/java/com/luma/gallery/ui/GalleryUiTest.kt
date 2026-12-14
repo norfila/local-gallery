@@ -114,6 +114,30 @@ class GalleryUiTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val images = mutableListOf<Uri>()
     private val albumName = "Gallery QA collection"
+    // Three 320 x 200 frames in three colours, 150 ms each, looping.
+    private val gif = "R0lGODlhQAHIAIEAAChuoP///wAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADwAAACwAAAAAQAHIAAAI/wABCBxIsKDBgwgTKlzIsKHDhx" +
+        "AjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1iz" +
+        "at3KtavXr2DDih1LtqzZs2jTql3Ltq3bt3Djyp1Lt67du3jz6t3Lt6/fv4ADCx5MuLDhw4gTK17MuLHjx5AjS55MubLly5gza97MubPnz6BDix" +
+        "5NurTp06hTq17NurXr17Bjy55Nu7bt27hz697Nu7fv38CDCx9OvLjx48iTK1/OvLnz59CjS59Ovbr169iza9/Ovbv37+DDi//PGqC8+fPo06tf" +
+        "j348Tfbw48d3P1O+/fvl6cvEzx++/pj9BZjefzAJaGB+BLp0oIEJKrhggA229CCEEa40YX8VWnghfhmqtCGHHaL04X0hijiifCWedCKKKZa04n" +
+        "wtkvSifzGONCN7Ndp4o3o5irQjjz2C9OOAQX40ZHtFenTkeUkquSSCTW70JJRRZjRlAFVKOWWWGl3JpZVbfnmRl2JaRGaZFJ2JpkRqrglRm246" +
+        "BGecDM1Jp0J23olQnnoaxGefBP0JqECCDmrooYgmquiijDbq6KOQRirppJRWaumlmGaq6aacdurpp6CGKuqopJZq6qmopqrqqqy26uqrsMYyKu" +
+        "ustNZq66245qrrrrz26uuvwAYr7LDEFmvsscgmq+yyzDbr7LPQRivttNRWay1wAQEAIfkEAQ8AAgAsAAAAAEAByACBKJZu////AAAAAAAACP8A" +
+        "AQgcSLCgwYMIEypcyLChw4cQI0qcSLGixYsYM2rcyLGjx48gQ4ocSbKkyZMoU6pcybKly5cwY8qcSbOmzZs4c+rcybOnz59AgwodSrSo0aNIky" +
+        "pdyrSp06dQo0qdSrWq1atYs2rdyrWr169gw4odS7as2bNo06pdy7at27dw48qdS7eu3bt48+rdy7ev37+AAwseTLiw4cOIEytezLix48eQI0ue" +
+        "TLmy5cuYM2vezLmz58+gQ4seTbq06dOoU6tezbq169ewY8ueTbu27du4c+vezbu379/AgwsfTry48ePIkytfzry58+fQo0ufTr269evYs2vfzr" +
+        "279+/gw4v/zyqgvPnz6NOrX49+PE328OPHdz9Tvv375enLxM8fvv6Y/QWY3n8wCWhgfgS6dKCBCSq4YIANtvQghBGuNGF/FVp4IX4ZqrQhhx2i" +
+        "9OF9IYo4onwlnnQiiimWtOJ8LZL0on8xjjQjezXaeKN6OYq0I489gvTjgEF+NGR7RXp05HlJKrkkgk1u9CSUUWY0pQBVSjlllhpdyaWVW355kZ" +
+        "diWkRmmRSdiaZEaq4JUZtuOgRnnAzNSadCdt6JUJ56GsRnnwT9CahAgg5q6KGIJqrooow26uijkEYq6aSUVmrppZhmqummnHbq6aeghirqqKSW" +
+        "auqpqKaq6qqsturqq7DGMirrrLTWauutuOaq66689urrr8AGK+ywxBZr7LHIJqvsssw26+yz0EYr7bTUVmstcAEBACH5BAEPAAIALAAAAABAAc" +
+        "gAgZY8bv///wAAAAAAAAj/AAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWLGDNq3Mixo8ePIEOKHEmypMmTKFOqXMmypcuXMGPKnEmzps2bOHPq" +
+        "3Mmzp8+fQIMKHUq0qNGjSJMqXcq0qdOnUKNKnUq1qtWrWLNq3cq1q9evYMOKHUu2rNmzaNOqXcu2rdu3cOPKnUu3rt27ePPq3cu3r9+/gAMLHk" +
+        "y4sOHDiBMrXsy4sePHkCNLnky5suXLmDNr3sy5s+fPoEOLHk26tOnTqFOrXs26tevXsGPLnk27tu3buHPr3s27t+/fwIMLH068uPHjyJMrX868" +
+        "ufPn0KNLn069uvXr2LNr3869u/fv4MOL/88qoLz58+jTq1+PfjxN9vDjx3c/U779++Xpy8TPH77+mP0FmN5/MAloYH4EunSggQkquGCADbb0II" +
+        "QRrjRhfxVaeCF+Gaq0IYcdovThfSGKOKJ8JZ50IooplrTifC2S9KJ/MY40I3s12nijejmKtCOPPYL044BBfjRke0V6dOR5SSq5JIJNbvQklFFm" +
+        "NKUAVUo5ZZYaXcmllVt+eZGXYlpEZpkUnYmmRGquCVGbbjoEZ5wMzUmnQnbeiVCeehrEZ58E/QmoQIIOauihiCaq6KKMNuroo5BGKumklFZq6a" +
+        "WYZqrpppx26umnoIYq6qiklmrqqaimquqqrLbq6quwxjIq66y01mrrrbjmquuuvPbq66/ABivssMQWa+yxyCar7LLMNuvss9BGK+201FZrLXAB" +
+        "AQA7"
     @Before fun seedLibrary() {
         context.getSharedPreferences("luma-map", Context.MODE_PRIVATE).edit().putString("basemap", "SIMPLE").commit()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -217,7 +241,7 @@ class GalleryUiTest {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("photo-viewer").performTouchInput { swipeDown(startY = centerY, endY = centerY + 500f, durationMillis = 200) }
-        compose.mainClock.advanceTimeBy(ViewerLandMillis / 3L)
+        compose.mainClock.advanceTimeBy(64)
         compose.onNodeWithTag("photo-viewer").assertExists()
         capture("viewer-landing-in-library")
         // A tap as a finger makes it: it goes to whichever window takes touches there.
@@ -229,7 +253,7 @@ class GalleryUiTest {
             event.recycle()
         }
         // Well past the end of the first photo's way out.
-        compose.mainClock.advanceTimeBy(ViewerLandMillis * 3L)
+        compose.mainClock.advanceTimeBy(1_500)
         compose.mainClock.autoAdvance = true
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasContentDescription("gallery-qa-coast.jpg") and hasAnyAncestor(hasTestTag("photo-viewer"))).fetchSemanticsNodes().isNotEmpty()
@@ -259,8 +283,13 @@ class GalleryUiTest {
         fun shot(): Bitmap = automation.takeScreenshot().let { taken -> taken.copy(Bitmap.Config.ARGB_8888, false).also { taken.recycle() } }
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("photo-viewer").performTouchInput { swipeDown(startY = centerY, endY = centerY + 500f, durationMillis = 200) }
-        // Across the hand-over: the photo has just arrived, opaque still; then half faded; then all but gone.
-        compose.mainClock.advanceTimeBy(ViewerArriveMillis + 16L)
+        // Across the hand-over: the photo has just come to rest, opaque still; then partly faded; then all but gone.
+        var onItsWay = 0
+        while (!viewerPhotoArrived()) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("The photo has not come to rest after ${onItsWay * 16} ms", ++onItsWay < 120)
+        }
+        compose.mainClock.advanceTimeByFrame()
         android.os.SystemClock.sleep(300)
         val standing = shot()
         compose.mainClock.advanceTimeBy(ViewerHandOverMillis / 2L - 16L)
@@ -313,6 +342,67 @@ class GalleryUiTest {
             differing(arrived, true) < .03f && differing(arrived, false) < .01f)
         assertTrue("Nothing moves or changes while the viewer's window goes: $report",
             after.all { (_, frame) -> differing(frame, true) < .03f && differing(frame, false) < .01f })
+    }
+
+    /** A GIF from the library plays in the viewer and, swiped down, goes back into its small picture as a photo does. */
+    @Test fun anAnimatedPictureGoesBackIntoItsSmallPictureInTheLibrary() {
+        val resolver = context.contentResolver
+        val published = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "gallery-qa-moving.gif")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/gif")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Gallery QA/")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        })!!.also { images += it }
+        resolver.openOutputStream(published)!!.use { it.write(android.util.Base64.decode(gif, android.util.Base64.DEFAULT)) }
+        resolver.update(published, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        compose.waitUntil(30_000) { compose.onAllNodesWithContentDescription("gallery-qa-moving.gif").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val node = compose.onNodeWithContentDescription("gallery-qa-moving.gif").fetchSemanticsNode()
+        val tile = android.graphics.Rect(node.positionOnScreen.x.toInt(), node.positionOnScreen.y.toInt(),
+            node.positionOnScreen.x.toInt() + node.size.width, node.positionOnScreen.y.toInt() + node.size.height)
+        compose.onNodeWithContentDescription("gallery-qa-moving.gif").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-more").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        android.os.SystemClock.sleep(800)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shot(name: String): Bitmap = automation.takeScreenshot().let { taken -> taken.copy(Bitmap.Config.ARGB_8888, false).also { taken.recycle() } }.also { frame ->
+            File(context.getExternalFilesDir(null), "qa").mkdirs()
+            File(context.getExternalFilesDir(null), "qa/$name.png").outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        // Where the GIF is on a screenshot: the box around everything in one of its three colours.
+        val colours = listOf(Color.rgb(40, 110, 160), Color.rgb(40, 150, 110), Color.rgb(150, 60, 110))
+        fun where(frame: Bitmap): android.graphics.Rect? {
+            var box: android.graphics.Rect? = null
+            for (y in 0 until frame.height step 3) for (x in 0 until frame.width step 3) {
+                val pixel = frame.getPixel(x, y)
+                if (colours.any { kotlin.math.abs(Color.red(it) - Color.red(pixel)) < 14 && kotlin.math.abs(Color.green(it) - Color.green(pixel)) < 14 && kotlin.math.abs(Color.blue(it) - Color.blue(pixel)) < 14 })
+                    box = (box ?: android.graphics.Rect(x, y, x, y)).apply { union(x, y) }
+            }
+            return box
+        }
+        val open = where(shot("library-gif-open"))
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("photo-viewer").performTouchInput { swipeDown(startY = centerY, endY = centerY + 500f, durationMillis = 200) }
+        compose.mainClock.advanceTimeBy(64)
+        android.os.SystemClock.sleep(300)
+        val onItsWay = where(shot("library-gif-landing"))
+        var frames = 0
+        while (!viewerPhotoArrived()) {
+            compose.mainClock.advanceTimeByFrame()
+            assertTrue("The GIF has not come to rest after ${frames * 16} ms", ++frames < 120)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        android.os.SystemClock.sleep(300)
+        val nearlyThere = where(shot("library-gif-landed"))
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        val report = "tile $tile, open $open, on its way $onItsWay, nearly there $nearlyThere"
+        assertTrue("Open, it fills the width of the screen: $report", open != null && open.width() > tile.width() * 2)
+        assertTrue("On its way it is smaller than open and larger than its small picture: $report",
+            onItsWay != null && onItsWay.width() < open!!.width() && onItsWay.width() > tile.width() + 12)
+        assertTrue("It ends in the place of its small picture: $report", nearlyThere != null &&
+            kotlin.math.abs(nearlyThere.left - tile.left) <= 12 && kotlin.math.abs(nearlyThere.right - tile.right) <= 12 &&
+            kotlin.math.abs(nearlyThere.top - tile.top) <= 12 && kotlin.math.abs(nearlyThere.bottom - tile.bottom) <= 12)
     }
 
     @Test fun foldersOpenTheirPhotosAndSwipeUpOpensMetadata() {
@@ -455,6 +545,14 @@ class GalleryUiTest {
         compose.onNodeWithContentDescription("Album options").performClick()
         compose.onNodeWithText("Add home-screen widget").performClick()
         compose.onNodeWithText("Album widget size").assertIsDisplayed()
+        // Each size is drawn as the shape it takes on the home screen, and says its size.
+        val shapes = listOf("1x1", "2x1", "1x2", "2x2").associateWith { compose.onNodeWithTag("widget-size-$it").assertIsDisplayed().fetchSemanticsNode().size }
+        listOf("1x1" to "1 × 1", "2x1" to "2 × 1", "1x2" to "1 × 2", "2x2" to "2 × 2").forEach { (tag, label) -> compose.onNodeWithTag("widget-size-$tag").assertTextEquals(label) }
+        assertEquals("1 × 1 is a square", shapes.getValue("1x1").width, shapes.getValue("1x1").height)
+        assertEquals("2 × 2 is a square", shapes.getValue("2x2").width, shapes.getValue("2x2").height)
+        assertTrue("2 × 1 is twice as wide as high", shapes.getValue("2x1").width > shapes.getValue("2x1").height * 2 && shapes.getValue("2x1").height == shapes.getValue("1x1").height)
+        assertTrue("1 × 2 is twice as high as wide", shapes.getValue("1x2").height > shapes.getValue("1x2").width * 2 && shapes.getValue("1x2").width == shapes.getValue("1x1").width)
+        assertEquals("2 × 2 is as wide as 2 × 1", shapes.getValue("2x1").width, shapes.getValue("2x2").width)
         capture("widget-sizes")
         compose.onNodeWithText("Cancel").performClick()
         openThumbnailPicker()
@@ -752,6 +850,10 @@ class GalleryUiTest {
         drawerItem("Settings").performClick()
         compose.onNodeWithTag("language-dropdown").assertExists()
     }
+
+    /** Whether the photo swiped down in the viewer has come to rest in the place of its small picture. */
+    private fun viewerPhotoArrived(): Boolean = compose.onAllNodesWithTag("photo-viewer-photo", useUnmergedTree = true).fetchSemanticsNodes()
+        .firstOrNull()?.config?.getOrElse(ViewerArrivedKey) { false } == true
 
     private fun searchQaPhotos() {
         compose.onNodeWithTag("search-open").performClick()

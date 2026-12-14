@@ -19,14 +19,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.toSize
 
-/** Where a photo's small picture is on a page: [bounds] on the screen, in pixels, its corners rounded by [corner]. */
-internal class ThumbnailPlace(val bounds: Rect, val corner: Float)
+/**
+ * Where a photo's small picture is on a page: [bounds] on the screen, in pixels, its corners rounded by [corner], and
+ * whether at least half of it is [inView].
+ */
+internal class ThumbnailPlace(val bounds: Rect, val corner: Float, val inView: Boolean = true)
 
 /**
  * What the viewer and the page beneath it tell each other, so that a photo swiped away can go back into the place of
  * its small picture. The viewer says which photo it shows ([show]); on the page, that photo's small picture reports
  * where it is and steps aside meanwhile (see [viewedInPlace]), so that the photo and its small picture are never
- * both to be seen.
+ * both to be seen. It goes on reporting while the page is scrolled, so a photo on its way there can follow it.
  *
  * With Animations off (Settings) the viewer says nothing, and no small picture steps aside.
  */
@@ -35,17 +38,28 @@ internal class ThumbnailPlaces {
     /** The photo the viewer shows. */
     var shownUri by mutableStateOf<String?>(null)
         private set
+
+    /** Whether that photo has come back into its small picture, which is drawn again from then on and still says where it is. */
+    var handedBack by mutableStateOf(false)
+        private set
     private var placeUri: String? = null
-    private var place: ThumbnailPlace? = null
+    // Read by the viewer while it draws a photo on its way there, which is drawn again whenever this changes.
+    private var place by mutableStateOf<ThumbnailPlace?>(null)
 
     fun show(uri: String) {
         if (uri != placeUri) { placeUri = null; place = null }
         shownUri = uri
+        handedBack = false
+    }
+
+    /** The photo at [uri] has come to rest in the place of its small picture, which takes over while the photo fades. */
+    fun handBack(uri: String) {
+        if (shownUri == uri) handedBack = true
     }
 
     /** The viewer shows [uri] no longer; its small picture comes back. */
     fun done(uri: String) {
-        if (shownUri == uri) shownUri = null
+        if (shownUri == uri) { shownUri = null; handedBack = false }
     }
 
     fun report(uri: String, place: ThumbnailPlace?) {
@@ -59,7 +73,7 @@ internal class ThumbnailPlaces {
         if (placeUri == uri) { placeUri = null; place = null }
     }
 
-    /** Where the small picture of [uri] is, if the page has one in view. */
+    /** Where the small picture of [uri] is, if the page has one. */
     fun placeOf(uri: String): ThumbnailPlace? = place.takeIf { placeUri == uri }
 }
 
@@ -68,7 +82,8 @@ internal val LocalThumbnailPlaces = staticCompositionLocalOf { ThumbnailPlaces()
 
 /**
  * On the small picture of the photo at [uri], whose corners are rounded by [corner]: while the viewer shows that
- * photo, it reports where it is and is not drawn. A small picture less than half in view reports no place.
+ * photo, it reports where it is, and whether at least half of it is in view, and is not drawn until the photo has
+ * come back into it.
  */
 @Composable
 internal fun Modifier.viewedInPlace(uri: String, corner: Dp): Modifier {
@@ -82,6 +97,10 @@ internal fun Modifier.viewedInPlace(uri: String, corner: Dp): Modifier {
         val whole = Rect(coordinates.positionOnScreen(), coordinates.size.toSize())
         val inView = coordinates.boundsInWindow()
         val enough = inView.width * inView.height >= whole.width * whole.height / 2f
-        places.report(uri, if (enough && coordinates.isAttached) ThumbnailPlace(whole, cornerPx) else null)
-    }.graphicsLayer { alpha = 0f }
+        places.report(uri, if (coordinates.isAttached) ThumbnailPlace(whole, cornerPx, inView = enough) else null)
+    }.graphicsLayer {
+        // Unseen only while the viewer has the photo: once the viewer is done with it, it shows at once, without
+        // waiting to be composed again.
+        alpha = if (places.shownUri == uri && !places.handedBack) 0f else 1f
+    }
 }

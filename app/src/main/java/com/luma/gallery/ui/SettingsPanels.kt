@@ -225,8 +225,30 @@ internal fun WidgetSizeDialog(onDismiss: () -> Unit, onChoose: (AlbumWidgetSize)
     GalleryAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.widget_size_title)) }, containerColor = MaterialTheme.colorScheme.surface,
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.widget_size_message))
-            AlbumWidgetSize.entries.chunked(2).forEach { sizes -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                sizes.forEach { size -> OutlinedButton(onClick = { onChoose(size) }, modifier = Modifier.weight(1f)) { Text(size.label) } }
-            } }
+            WidgetSizeShapes(onChoose)
         } }, confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
+}
+
+/**
+ * The sizes a widget can start with, each drawn as the shape it takes on the home screen and saying its size: one
+ * square, two wide, two high, two by two. Together they fill three by three squares. A tap chooses one.
+ */
+@Composable
+private fun WidgetSizeShapes(onChoose: (AlbumWidgetSize) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val gap = 10.dp
+        val square = ((maxWidth - gap * 2) / 3).coerceAtMost(72.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            AlbumWidgetSize.entries.chunked(2).forEach { sizes -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                sizes.forEach { size ->
+                    Box(Modifier.size(square * size.columns + gap * (size.columns - 1), square * size.rows + gap * (size.rows - 1))
+                        .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
+                        .clickable(role = Role.Button) { onChoose(size) }.testTag("widget-size-${size.columns}x${size.rows}"),
+                        contentAlignment = Alignment.Center) {
+                        Text(size.label, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            } }
+        }
+    }
 }

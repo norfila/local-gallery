@@ -89,8 +89,33 @@ import com.luma.gallery.widget.AlbumWidgetSize
 
 private enum class Destination { LIBRARY, ALBUMS, PLACES }
 
-/** [source] is the library the lists were made from: they are made on a worker, so they can lag behind it. */
-private data class PhotoListing(val source: List<Photo> = emptyList(), val base: List<Photo> = emptyList(), val filtered: List<Photo> = emptyList())
+/**
+ * [source] is the library the lists were made from: they are made on a worker, so they can lag behind it. [scope]
+ * says whose photos they are (see [photoListingScope]): an album's, a folder's, a page's.
+ */
+private data class PhotoListing(val source: List<Photo> = emptyList(), val base: List<Photo> = emptyList(), val filtered: List<Photo> = emptyList(),
+    val scope: String = "")
+
+/**
+ * Whose photos a page lists, as a name that differs wherever the photos do: those of the album [albumId] when one is
+ * open; on the library page ([library]) those of Hidden, Favorites or the chosen [shortcut], within [folder] when one
+ * is open; everywhere else (map, countries, statistics, the list of albums) all that are not hidden.
+ */
+internal fun photoListingScope(albumId: Long?, library: Boolean, shortcut: LibraryShortcut, folder: String?, hidden: Boolean, favorites: Boolean): String {
+    val page = when {
+        hidden -> "hidden"
+        favorites -> "favorites"
+        shortcut == LibraryShortcut.PHOTOS -> "photos"
+        shortcut == LibraryShortcut.VIDEOS -> "videos"
+        else -> "all"
+    }
+    return when {
+        albumId != null -> "album:$albumId"
+        library && folder != null -> "$page/$folder"
+        library -> page
+        else -> "all"
+    }
+}
 
 @Composable
 fun GalleryApp(
@@ -221,7 +246,9 @@ fun GalleryApp(
     // rather than repeatedly doing whole-library work in the frame that draws the grid.
     val hiddenPage = hiddenView
     val favoritesPage = favoritesView
-    val listing by produceState(initialValue = PhotoListing(), library, destination, album, shortcut, folderScope, activeQuery, activeOrder, hiddenPage, favoritesPage) {
+    val listingScope = photoListingScope(album?.id.takeIf { destination == Destination.ALBUMS }, destination == Destination.LIBRARY, shortcut,
+        folderScope, hiddenPage, favoritesPage)
+    val listed by produceState(initialValue = PhotoListing(), library, destination, album, shortcut, folderScope, activeQuery, activeOrder, hiddenPage, favoritesPage) {
         value = withContext(Dispatchers.Default) {
             // Hidden media appears only on the Hidden page, and in albums or favorites it was added to on purpose.
             val visible = library.filterNot { it.hidden }
@@ -243,9 +270,15 @@ fun GalleryApp(
                 PhotoOrder.RATING -> matching.sortedWith(compareByDescending<Photo> { it.rating }.thenByDescending { it.dateTaken })
                 PhotoOrder.NAME -> matching.sortedBy { it.name.lowercase(Locale.ROOT) }
             }
-            PhotoListing(library, scoped, ordered)
+            PhotoListing(library, scoped, ordered, listingScope)
         }
     }
+    // The list is kept until the next one is made, which takes a moment on a worker. Kept from another page, it is
+    // not this page's: an album just opened showed the first photos of the whole library until its own were listed,
+    // and Hidden or Favorites could show for a moment what the page before had. Such a page shows nothing meanwhile.
+    // A list of the same photos searched or sorted differently stays, so typing in the search does not blank the page.
+    val listingStale = listed.scope != listingScope
+    val listing = if (listingStale) PhotoListing() else listed
     val base = listing.base
     val filtered = listing.filtered
     // Right after a start the library is not read yet, or its list is still being sorted: an empty page then only
@@ -519,7 +552,10 @@ fun GalleryApp(
                         }
                     }
                 } }
-                if (countryView) {
+                // Until this page's own list is made, nothing is shown in its place: not another page's photos, and
+                // not this page's "nothing here" either (Hidden, Countries and the map each have one for an empty list).
+                if (listingStale) Unit
+                else if (countryView) {
                     CountriesScreen(filtered, hasLocationAccess, onRequestLocation, ::showPhoto, Modifier.weight(1f),
                         onPhotoGroupClick = { photo, group -> if (selected.isNotEmpty()) selected = selected.toggle(photo.uri) else { showPhoto(photo); viewerUris = group.map { it.uri } } },
                         backHandlingEnabled = !drawer.isOpen && selected.isEmpty(), columns = model.photoColumns, layout = model.photoLayout,

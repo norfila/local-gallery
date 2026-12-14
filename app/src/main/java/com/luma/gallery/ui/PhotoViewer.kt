@@ -1,13 +1,16 @@
 package com.luma.gallery.ui
 
 import android.content.Context
+import android.view.LayoutInflater
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -83,6 +86,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -140,6 +144,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val ViewerWhite = Color(0xFFF5F3ED)
@@ -192,7 +197,10 @@ fun PhotoViewer(
     // How far the photo is pulled down, and sideways with the finger meanwhile.
     var dismissOffset by remember { mutableFloatStateOf(0f) }
     var dismissX by remember { mutableFloatStateOf(0f) }
-    // From 0 to 1 while the photo leaves after a swipe down; the viewer closes when it gets there.
+    // Where the finger took hold of it, measured from the middle of the page: the photo shrinks around that point.
+    var grab by remember { mutableStateOf(Offset.Zero) }
+    // How far the photo has got on its way out after a swipe down: 0 where it was let go, 1 where it is going. On its
+    // way into its small picture a spring drives it, a little past 1 and back.
     var closeProgress by remember { mutableFloatStateOf(0f) }
     var closing by remember { mutableStateOf(false) }
     // Where the photo leaves from and to, set as it is let go.
@@ -209,19 +217,18 @@ fun PhotoViewer(
     val photo = photos.getOrNull(pager.currentPage) ?: photos.first()
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val video = rememberViewerVideo(context)
-    // The small picture of the photo on screen steps aside on the page beneath, and says where it is. Not for a
-    // video: Android draws it beside the page's own drawing and does not cut it to the small picture's place, so it
-    // stuck out of that place on its way there. A video goes on down and fades instead.
+    // The small picture of the photo on screen steps aside on the page beneath, and says where it is.
     val places = LocalThumbnailPlaces.current
-    val inPlace = landInPlace && LocalAnimations.current && !photo.isVideo
-    // Arrived there, the photo stands still and hands over to its small picture: that one is back on the page beneath
-    // while the photo above it fades, so its darker lower edge and its icons come in softly. The viewer's window then
-    // goes with nothing left in it. Closed with the photo still showing, the window faded and slid away with it
-    // (Android's animation for a closing window) and the small picture's edge and icons came in at one stroke, which
-    // showed as a short jitter on arrival.
-    val handedBack by remember { derivedStateOf { leaving?.place != null && closeProgress >= ViewerHandBack } }
-    DisposableEffect(places, photo.uri, inPlace && !handedBack) {
-        if (inPlace && !handedBack) places.show(photo.uri)
+    val inPlace = landInPlace && LocalAnimations.current
+    // Come to rest there, the photo hands over to its small picture: that one is back on the page beneath while the
+    // photo above it fades (handOver, 0 to 1), so its darker lower edge and its icons come in softly. The viewer's
+    // window then goes with nothing left in it. Closed with the photo still showing, the window faded and slid away
+    // with it (Android's animation for a closing window) and the small picture's edge and icons came in at one
+    // stroke, which showed as a short jitter on arrival.
+    var arrived by remember { mutableStateOf(false) }
+    var handOver by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(places, photo.uri, inPlace) {
+        if (inPlace) places.show(photo.uri)
         onDispose { places.done(photo.uri) }
     }
 
@@ -284,8 +291,6 @@ fun PhotoViewer(
         LaunchedEffect(window, chromeVisible) {
             val target = window ?: return@LaunchedEffect
             WindowCompat.getInsetsController(target, view).apply {
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (chromeVisible) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
             }
@@ -317,37 +322,70 @@ fun PhotoViewer(
             val viewerSize = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
             // How far the photo is pulled is read while drawing only, here and below: a swipe down then redraws the
             // photo, the dark behind it and the controls without composing the viewer again on every move.
-            val chromeAlpha = { (1f - dismissOffset / dismissThresholdPx).coerceIn(0f, 1f) * (1f - closeProgress) }
-            val pose = {
-                val pulled = viewerPulled(Offset(dismissX, dismissOffset), viewerSize.height, dismissThresholdPx)
-                leaving?.let { viewerLeft(closeProgress, it, viewerSize) } ?: pulled
+            val chromeAlpha = { (1f - dismissOffset / dismissThresholdPx).coerceIn(0f, 1f) * (1f - closeProgress).coerceIn(0f, 1f) }
+            // A photo on its way into its small picture goes to where that is now: with the page scrolled beneath
+            // it meanwhile, its small picture moves, and the photo would otherwise end up beside it, in the air.
+            val followed = remember { FollowedPlace() }
+            // Scrolled out of view on the way (less than half of it left, or gone from the page), its small picture is
+            // no place to arrive in: the photo fades out where it is (awayFade, 0 to 1) and the small picture shows.
+            var awayFade by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(leaving) {
+                if (leaving?.place == null) return@LaunchedEffect
+                val uri = photo.uri
+                snapshotFlow { places.placeOf(uri)?.inView == true }.first { inView -> !inView }
+                places.handBack(uri)
+                animate(0f, 1f, animationSpec = tween(ViewerScrolledAwayMillis, easing = LinearEasing)) { gone, _ -> awayFade = gone }
             }
-            // Let go far enough down: the photo goes back into the place of its small picture on the page beneath,
-            // or where that is not in view goes on down and fades, and the dark behind it clears. Then the viewer
-            // closes, with nothing left of it to see. From the moment it is let go, a touch is the page's: the
-            // viewer's window, still there for the photo's way out, takes none.
-            fun closeWithMotion(velocityY: Float) {
+            val pose = {
+                val going = leaving
+                if (going == null) viewerPulled(Offset(dismissX, dismissOffset), grab, viewerSize, dismissThresholdPx) else {
+                    val now = if (going.place != null) places.placeOf(photo.uri) else null
+                    if (now != null && now !== followed.reported) {
+                        followed.reported = now
+                        followed.going = going.to(ThumbnailPlace(now.bounds.translate(-viewerOrigin), now.corner))
+                    }
+                    viewerLeft(closeProgress, max(handOver, awayFade), followed.going ?: going, viewerSize)
+                }
+            }
+            // The clock and the icons at the top are white over the dark. Once more of the page than of the dark
+            // shows, while the photo is pulled or on its way out, they take the page's colours: white ones would be
+            // lost on a light page.
+            val pageShows by remember(viewerSize, dismissThresholdPx) { derivedStateOf { pose().dark < .5f } }
+            LaunchedEffect(window, pageShows, pageDark) {
+                val target = window ?: return@LaunchedEffect
+                WindowCompat.getInsetsController(target, view).apply {
+                    isAppearanceLightStatusBars = pageShows && !pageDark
+                    isAppearanceLightNavigationBars = pageShows && !pageDark
+                }
+            }
+            // Let go far enough down: the photo springs back into the place of its small picture on the page beneath,
+            // a little past it and back, or where that is not in view goes on down and fades; the dark behind it
+            // clears. Then the viewer closes, with nothing left of it to see. From the moment it is let go, a touch
+            // is the page's: the viewer's window, still there for the photo's way out, takes none.
+            fun closeWithMotion(velocity: Offset) {
                 val shown = if (photo.isVideo) video.player.videoSize.let { IntSize(it.width, it.height) } else shownPicture
-                val place = if (inPlace) places.placeOf(photo.uri) else null
-                leaving = ViewerLeaving(
-                    from = viewerPulled(Offset(dismissX, dismissOffset), viewerSize.height, dismissThresholdPx),
+                // It goes there if at least half of its small picture is in view as it is let go.
+                val place = if (inPlace) places.placeOf(photo.uri)?.takeIf { it.inView } else null
+                val going = ViewerLeaving(
+                    from = viewerPulled(Offset(dismissX, dismissOffset), grab, viewerSize, dismissThresholdPx),
                     picture = pictureOnPage(shown, viewerSize),
                     place = place?.let { ThumbnailPlace(it.bounds.translate(-viewerOrigin), it.corner) },
-                    velocityY = velocityY,
+                    velocity = velocity,
                 )
+                leaving = going
                 closing = true
                 window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-                // The page shows through from here on, so the clock and the icons at the top take its colours now
-                // rather than at one stroke when the window goes.
-                window?.let { leavingWindow ->
-                    WindowCompat.getInsetsController(leavingWindow, view).apply {
-                        isAppearanceLightStatusBars = !pageDark
-                        isAppearanceLightNavigationBars = !pageDark
-                    }
-                }
                 dismissJob = scope.launch {
-                    val millis = if (place != null) ViewerLandMillis else ViewerCloseMillis
-                    animate(0f, 1f, animationSpec = tween(millis, easing = LinearEasing)) { progress, _ -> closeProgress = progress }
+                    if (going.place == null) {
+                        animate(0f, 1f, animationSpec = tween(ViewerCloseMillis, easing = LinearEasing)) { progress, _ -> closeProgress = progress }
+                    } else {
+                        animate(0f, 1f, viewerSetOffSpeed(going, viewerSize), viewerSpring(going, viewerSize)) { way, _ -> closeProgress = way }
+                        arrived = true
+                        // Its small picture is drawn again and goes on saying where it is: the fading photo stays
+                        // on it if the page is scrolled meanwhile.
+                        places.handBack(photo.uri)
+                        animate(0f, 1f, animationSpec = tween(ViewerHandOverMillis, easing = LinearEasing)) { over, _ -> handOver = over }
+                    }
                     currentOnDismiss()
                 }
             }
@@ -355,27 +393,10 @@ fun PhotoViewer(
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = pose().dark) })
             val cut = remember { Path() }
             Box(
-                // On its way into the place of its small picture, the photo is cut to that shape little by little.
-                Modifier.fillMaxSize().testTag("photo-viewer-photo").drawWithContent {
-                    val now = pose()
-                    val clip = now.clip
-                    if (clip == null) drawContent() else {
-                        cut.rewind()
-                        cut.addRoundRect(RoundRect(clip, CornerRadius(now.corner)))
-                        clipPath(cut) { this@drawWithContent.drawContent() }
-                    }
-                }
-            ) {
-            Box(
-                Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        val now = pose()
-                        translationX = now.x
-                        translationY = now.y - detailsProgress * sheetHeightPx / 2f
-                        scaleX = now.scale
-                        scaleY = now.scale
-                        alpha = now.alpha
-                    }
+                // The swipe is watched here, outside the photo's own moving and shrinking layer, so that the finger's
+                // way is measured on the screen: inside that layer every move counted for more the smaller the photo
+                // was, and it ran ahead of the finger.
+                Modifier.fillMaxSize().testTag("photo-viewer-photo").semantics { this[ViewerArrivedKey] = arrived }
                     .pointerInput(sheetHeightPx) {
                         // Watch before the pager and the photo (Initial pass) and claim only a clearly
                         // vertical single-finger drag; horizontal swipes and pinches stay with them.
@@ -407,8 +428,9 @@ fun PhotoViewer(
                                     if (abs(total.y) > slop && abs(total.y) > abs(total.x) * 1.2f) {
                                         claimed = true
                                         settleJob?.cancel()
-                                        // A photo caught on its way back goes on from where it is.
+                                        // A photo caught on its way back goes on from where it is, held where it was.
                                         dismissJob?.cancel()
+                                        if (dismissOffset == 0f && dismissX == 0f) grab = down.position - Offset(size.width / 2f, size.height / 2f)
                                         // Upward motion (or an open sheet) drives details; downward motion closes the viewer.
                                         details = detailsProgress > 0f || total.y < 0f
                                         detailsDragStart = detailsProgress
@@ -421,12 +443,13 @@ fun PhotoViewer(
                                 }
                             }
                             if (!claimed) return@awaitEachGesture
-                            val velocity = tracker.calculateVelocity().y
+                            val speed = tracker.calculateVelocity()
+                            val velocity = speed.y
                             when {
                                 details -> settleDetails(velocity)
                                 // With Animations off (Settings), the viewer closes and the photo returns at once.
                                 shouldDismissViewer(dismissOffset, velocity, dismissThresholdPx) ->
-                                    if (animations) closeWithMotion(velocity) else currentOnDismiss()
+                                    if (animations) closeWithMotion(Offset(speed.x, speed.y)) else currentOnDismiss()
                                 // Back into place, setting off at the finger's speed rather than from a standstill.
                                 animations -> dismissJob = scope.launch {
                                     val fromX = dismissX
@@ -439,6 +462,27 @@ fun PhotoViewer(
                                 else -> { dismissOffset = 0f; dismissX = 0f }
                             }
                         }
+                    }
+                    // On its way into the place of its small picture, the photo is cut to that shape little by little.
+                    .drawWithContent {
+                        val now = pose()
+                        val clip = now.clip
+                        if (clip == null) drawContent() else {
+                            cut.rewind()
+                            cut.addRoundRect(RoundRect(clip, CornerRadius(now.corner)))
+                            clipPath(cut) { this@drawWithContent.drawContent() }
+                        }
+                    }
+            ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val now = pose()
+                        translationX = now.x
+                        translationY = now.y - detailsProgress * sheetHeightPx / 2f
+                        scaleX = now.scale
+                        scaleY = now.scale
+                        alpha = now.alpha
                     },
             ) {
                 HorizontalPager(
@@ -451,7 +495,10 @@ fun PhotoViewer(
                     val page = photos[index]
                     val active = index == pager.currentPage
                     if (page.isVideo) {
-                        VideoPage(page, active, video, showControls = chromeVisible && detailsProgress == 0f, onTap = onTap)
+                        // Its button in the middle fades as the video is pulled and is gone once it is let go: flicked away
+                        // after a short pull, it would otherwise shrink into the small picture with the video.
+                        VideoPage(page, active, video, showControls = chromeVisible && detailsProgress == 0f,
+                            controlsAlpha = { if (closing) 0f else chromeAlpha() }, onTap = onTap)
                         LaunchedEffect(active) { if (active) zoomed = false }
                     } else {
                         ZoomablePhoto(page, active, sharpZoom, onZoomChanged = { zoomed = it }, onTap = onTap, onLoaded = { loadedUri = page.uri },
@@ -584,24 +631,31 @@ internal fun detailsSettleTarget(progress: Float, progressVelocity: Float, openi
 internal fun shouldDismissViewer(offset: Float, velocityY: Float, threshold: Float): Boolean =
     offset >= threshold || (offset > threshold / 4 && velocityY > 1_800f)
 
-/** How long the photo takes to move into the place of its small picture once a swipe down has closed the viewer. */
-internal const val ViewerArriveMillis = 280
-
-/** How long it then takes, standing in that place, to fade over its small picture, which is back beneath it. */
+/** How long a photo that has come to rest in the place of its small picture takes to fade over it, which is back beneath it. */
 internal const val ViewerHandOverMillis = 90
 
-/** Both together: from the photo being let go to the viewer closing. */
-internal const val ViewerLandMillis = ViewerArriveMillis + ViewerHandOverMillis
-
-/** The part of that time after which the photo has arrived and its small picture takes over. */
-internal const val ViewerHandBack = ViewerArriveMillis.toFloat() / ViewerLandMillis
+/** How long a photo takes to fade out on its way there once its small picture has been scrolled out of view. */
+internal const val ViewerScrolledAwayMillis = 70
 
 /** How long it takes to leave where no small picture of it is in view. */
 internal const val ViewerCloseMillis = 230
 
-/** A photo pulled all the way is this much smaller, and the dark behind it lets this much of the page through. */
-private const val ViewerPullShrink = .2f
-private const val ViewerPullClear = .55f
+/** A photo pulled all the way is this much of its size, reached when pulled this much of the page's height. */
+internal const val ViewerPullSmallest = .55f
+private const val ViewerPullFarthest = .45f
+
+/**
+ * The spring that takes a photo into the place of its small picture: it gets there in about a fifth of a second, goes
+ * a few hundredths of the way past it and comes back, which is what makes it feel thrown rather than slid.
+ */
+private const val ViewerSpringDamping = .72f
+private const val ViewerSpringStiffness = 450f
+
+/** The most of the finger's speed the photo sets off with, in ways a second: more would throw it far past its place. */
+private const val ViewerSetOffFastest = 3f
+
+/** Set on the viewer's photo for tests: whether it has come to rest in the place of its small picture. */
+internal val ViewerArrivedKey = SemanticsPropertyKey<Boolean>("ViewerArrived")
 
 /**
  * How the viewer draws its photo at one moment of a pull or of its leaving: moved by [x] and [y], at [scale] of its
@@ -612,23 +666,39 @@ internal class ViewerPose(val x: Float, val y: Float, val scale: Float, val alph
 
 /**
  * A photo let go to leave: [from] where it was pulled to, with the [picture] on the page that size, to [place] in the
- * viewer where its small picture is on the page beneath, or with none in view (null) on down at the finger's
- * [velocityY] (pixels a second).
+ * viewer where its small picture is on the page beneath, or with none in view (null) on down; the finger let go at
+ * [velocity] (pixels a second).
  */
-internal class ViewerLeaving(val from: ViewerPose, val picture: Size, val place: ThumbnailPlace?, val velocityY: Float)
+internal class ViewerLeaving(val from: ViewerPose, val picture: Size, val place: ThumbnailPlace?, val velocity: Offset) {
+    /** The same way out, to where its small picture is by [now]. */
+    fun to(now: ThumbnailPlace) = ViewerLeaving(from, picture, now, velocity)
+}
+
+/** The way out of a photo kept up with its small picture: where that last [reported] to be, and the way [going] there. */
+private class FollowedPlace {
+    var reported: ThumbnailPlace? = null
+    var going: ViewerLeaving? = null
+}
 
 /**
  * How dark the viewer is behind a photo pulled [offset] down: all black at rest, and with the page beneath showing
- * through more the further the photo is pulled, until a good half of it shows.
+ * through more the further the photo is pulled, until nothing of the dark is left.
  */
 internal fun viewerBackgroundAlpha(offset: Float, threshold: Float): Float =
-    1f - ViewerPullClear * (offset / (threshold * 2.5f)).coerceIn(0f, 1f)
+    1f - (offset / (threshold * 2.5f)).coerceIn(0f, 1f)
 
-/** A photo pulled by [pull] in a viewer [height] high: it follows the finger, gets smaller and lets the page show. */
-internal fun viewerPulled(pull: Offset, height: Float, threshold: Float): ViewerPose = ViewerPose(
-    x = pull.x, y = pull.y, scale = 1f - ViewerPullShrink * (pull.y / (height * .5f)).coerceIn(0f, 1f),
-    alpha = 1f, dark = viewerBackgroundAlpha(pull.y, threshold),
-)
+/**
+ * A photo pulled by [pull] on a [page], held at [grab] (measured from the page's middle): it follows the finger, gets
+ * smaller down to [ViewerPullSmallest] of its size and lets the page show. It shrinks around the point it is held at,
+ * so that point stays under the finger.
+ */
+internal fun viewerPulled(pull: Offset, grab: Offset, page: Size, threshold: Float): ViewerPose {
+    val scale = 1f - (1f - ViewerPullSmallest) * (pull.y / (page.height * ViewerPullFarthest)).coerceIn(0f, 1f)
+    return ViewerPose(
+        x = pull.x + grab.x * (1f - scale), y = pull.y + grab.y * (1f - scale), scale = scale,
+        alpha = 1f, dark = viewerBackgroundAlpha(pull.y, threshold),
+    )
+}
 
 /** The size a picture of [shown] pixels has on a [page] it is fitted into; the page's own while none is known. */
 internal fun pictureOnPage(shown: IntSize?, page: Size): Size {
@@ -638,33 +708,63 @@ internal fun pictureOnPage(shown: IntSize?, page: Size): Size {
 }
 
 /**
- * The photo [progress] (0 to 1) of the time it takes [leaving] a viewer of [page] size. It slows as it arrives.
+ * The photo [way] of its way out, [leaving] a viewer of [page] size.
  *
- * Into the place of its small picture: it moves and shrinks until it covers that place, as the small picture does,
+ * Into the place of its small picture, [way] is where a spring has it: 0 where it was let go, 1 in that place, and a
+ * little more than 1 while it is past it. It moves and shrinks until it covers that place, as the small picture does,
  * and what shows of it goes from the whole picture to that place's shape, so it ends as the small picture it becomes.
- * It has arrived at [ViewerHandBack]; from there on it stands still and fades, over the small picture that is back
- * beneath it by then, and ends unseen. The two are never both seen in different places.
- * With no such place it goes on down, a little smaller, and fades. Either way the dark behind it clears.
+ * Past the place all of that goes on in step, so it is a little smaller there and still shows only picture. Come to
+ * rest it stands still and fades by [handOver] (0 to 1) over the small picture that is back beneath it by then, and
+ * ends unseen. The two are never both seen in different places.
+ * With no such place, [way] is the part of the time gone (0 to 1): it goes on down, a little smaller, and fades.
+ * Either way the dark behind it clears.
  */
-internal fun viewerLeft(progress: Float, leaving: ViewerLeaving, page: Size): ViewerPose {
+internal fun viewerLeft(way: Float, handOver: Float, leaving: ViewerLeaving, page: Size): ViewerPose {
     val from = leaving.from
     val place = leaving.place ?: run {
-        val way = 1f - (1f - progress) * (1f - progress) * (1f - progress)
-        val further = max(leaving.velocityY.coerceIn(0f, 6_000f) * .12f, page.height * .16f)
-        return ViewerPose(from.x, from.y + further * way, from.scale - .12f * way, alpha = 1f - way, dark = from.dark * (1f - way))
+        val gone = 1f - (1f - way) * (1f - way) * (1f - way)
+        val further = max(leaving.velocity.y.coerceIn(0f, 6_000f) * .12f, page.height * .16f)
+        return ViewerPose(from.x, from.y + further * gone, from.scale - .12f * gone, alpha = 1f - gone, dark = from.dark * (1f - gone))
     }
-    val arriving = (1f - progress / ViewerHandBack).coerceAtLeast(0f)
-    val way = 1f - arriving * arriving * arriving
     val picture = leaving.picture
     val cover = max(place.bounds.width / picture.width, place.bounds.height / picture.height)
     val whole = Rect(page.center + Offset(from.x, from.y) - Offset(picture.width, picture.height) * (from.scale / 2f), picture * from.scale)
+    val within = way.coerceIn(0f, 1f)
     return ViewerPose(
         x = lerp(from.x, place.bounds.center.x - page.center.x, way), y = lerp(from.y, place.bounds.center.y - page.center.y, way),
-        scale = lerp(from.scale, cover, way), alpha = 1f - ((progress - ViewerHandBack) / (1f - ViewerHandBack)).coerceIn(0f, 1f),
-        dark = from.dark * (1f - way),
-        clip = lerp(whole, place.bounds, way), corner = place.corner * way,
+        scale = lerp(from.scale, cover, way), alpha = 1f - handOver.coerceIn(0f, 1f),
+        dark = from.dark * (1f - within),
+        clip = lerp(whole, place.bounds, way), corner = place.corner * within,
     )
 }
+
+/** How far, in pixels, a photo [leaving] for the place of its small picture has to go: its middle, or its edges where those go further. */
+private fun viewerWayLength(leaving: ViewerLeaving, page: Size): Float {
+    val place = leaving.place ?: return 1f
+    val middle = (place.bounds.center - page.center - Offset(leaving.from.x, leaving.from.y)).getDistance()
+    return max(middle, max(leaving.picture.width, leaving.picture.height) * leaving.from.scale / 2f).coerceAtLeast(1f)
+}
+
+/**
+ * The speed a photo sets off with into the place of its small picture, in ways a second: the part of the finger's
+ * speed that points there. A finger moving away from that place adds none, so the photo never backs off first, and a
+ * fast one counts up to a limit.
+ */
+internal fun viewerSetOffSpeed(leaving: ViewerLeaving, page: Size): Float {
+    val place = leaving.place ?: return 0f
+    val way = place.bounds.center - page.center - Offset(leaving.from.x, leaving.from.y)
+    val length = way.getDistance()
+    if (length < 1f) return 0f
+    val towards = (leaving.velocity.x * way.x + leaving.velocity.y * way.y) / length
+    return (towards / length).coerceIn(0f, ViewerSetOffFastest)
+}
+
+/**
+ * The spring for that way. It counts as come to rest within three quarters of a pixel of the place, whatever the
+ * distance: the usual hundredth of the way would end it with a jump the eye catches.
+ */
+internal fun viewerSpring(leaving: ViewerLeaving, page: Size): SpringSpec<Float> =
+    spring(ViewerSpringDamping, ViewerSpringStiffness, visibilityThreshold = (.75f / viewerWayLength(leaving, page)).coerceAtMost(.01f))
 
 @Composable
 private fun ViewerTopBar(
@@ -823,7 +923,7 @@ private fun rememberViewerVideo(context: Context): ViewerVideo {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPage(photo: Photo, active: Boolean, video: ViewerVideo, showControls: Boolean, onTap: () -> Unit) {
+private fun VideoPage(photo: Photo, active: Boolean, video: ViewerVideo, showControls: Boolean, controlsAlpha: () -> Float, onTap: () -> Unit) {
     val currentOnTap by rememberUpdatedState(onTap)
     val state = when {
         active && video.failed -> stringResource(R.string.video_state_unavailable)
@@ -840,7 +940,10 @@ private fun VideoPage(photo: Photo, active: Boolean, video: ViewerVideo, showCon
         if (active) {
             AndroidView(
                 factory = { viewContext ->
-                    PlayerView(viewContext).apply {
+                    // From a layout, because only there can a video be asked to draw as part of the page. Drawn beside
+                    // it, as it is by default, a video swiped down could not be cut to its small picture's shape or
+                    // faded. What that gives up: high dynamic range video shows in standard range here.
+                    (LayoutInflater.from(viewContext).inflate(R.layout.viewer_video, null) as PlayerView).apply {
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -861,7 +964,8 @@ private fun VideoPage(photo: Photo, active: Boolean, video: ViewerVideo, showCon
             active && video.buffering && !video.rendered -> CircularProgressIndicator(color = ViewerAccent)
             active && (showControls || !video.playing) -> IconButton(
                 onClick = { video.toggle() },
-                modifier = Modifier.size(68.dp).background(Color.Black.copy(alpha = .45f), CircleShape),
+                // It goes with the controls as the video is pulled down, rather than shrink into the small picture with it.
+                modifier = Modifier.size(68.dp).graphicsLayer { alpha = controlsAlpha() }.background(Color.Black.copy(alpha = .45f), CircleShape),
             ) {
                 Icon(if (video.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     stringResource(if (video.playing) R.string.video_pause else R.string.video_play), tint = ViewerWhite, modifier = Modifier.size(38.dp))
