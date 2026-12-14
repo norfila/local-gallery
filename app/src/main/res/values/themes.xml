@@ -19,4 +19,10 @@
     <style name="PageSlideAnimation.Restored">
         <item name="android:windowEnterAnimation">@anim/page_fade_in</item>
     </style>
+
+    <!-- The window animation of a page that grows out of a card nearly its size (the maximized map); see GalleryDialog. -->
+    <style name="PageGrowAnimation">
+        <item name="android:windowEnterAnimation">@anim/page_grow_in</item>
+        <item name="android:windowExitAnimation">@anim/page_shrink_out</item>
+    </style>
 </resources>

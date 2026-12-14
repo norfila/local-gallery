@@ -21,14 +21,16 @@ import com.luma.gallery.R
 /**
  * Compose's [Dialog], with its window animation following the Animations setting: with it off, the window appears and
  * goes at once. With it on, the window has Android's short fade as it opens and closes, or with [slideUp] it slides up
- * from the bottom edge and back down (the full-screen pages Settings and the bin). Use it for every dialog and
- * full-screen page.
+ * from the bottom edge and back down (the full-screen pages Settings and the bin), or with [grow] it grows the last bit
+ * from the middle as it fades in and shrinks back as it goes (the maximized map, which takes over from a card nearly as
+ * large). Use it for every dialog and full-screen page.
  */
 @Composable
 internal fun GalleryDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
     slideUp: Boolean = false,
+    grow: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // False when the window comes back after the app rebuilt its screen (picking a language does that): it was open
@@ -37,13 +39,25 @@ internal fun GalleryDialog(
     Dialog(onDismissRequest, properties) {
         WindowAnimationFollowsSetting(
             when {
+                grow -> R.style.PageGrowAnimation
                 !slideUp -> null
                 opening -> R.style.PageSlideAnimation
                 else -> R.style.PageSlideAnimation_Restored
             },
         )
+        if (grow) NothingBehindIsDarkened()
         content()
     }
+}
+
+/**
+ * Inside a dialog's content: the page behind the window is not darkened. A window that covers the whole screen hides
+ * the dark anyway, except as a rim around it while it grows in or shrinks away.
+ */
+@Composable
+private fun NothingBehindIsDarkened() {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    SideEffect { window.setDimAmount(0f) }
 }
 
 /** Saved as false: a window that is restored was open before. */

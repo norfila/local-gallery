@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import android.view.Window
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.window.DialogWindowProvider
+import com.luma.gallery.R
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
@@ -235,6 +240,35 @@ class MapStylesUiTest {
         instrumentation.runOnMainSync {
             assertEquals(14.0, nativeMap.get().cameraPosition.zoom, 0.01)
         }
+    }
+
+    /** Maximized, the map's page grows the last bit as it fades in; with Animations switched off it is there at once. */
+    @Test fun theMaximizedMapGrowsInUnlessAnimationsAreSwitchedOff() {
+        val animations = mutableStateOf(true)
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalAnimations provides animations.value) {
+                    Box(Modifier.fillMaxWidth().height(460.dp)) {
+                        PhotoMapScreen(listOf(photo), true, {}, {}, onlineMap = true, onOnlineMapChange = {},
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 102.dp))
+                    }
+                }
+            }
+        }
+        fun maximizedWindow(): Window {
+            compose.onNodeWithContentDescription("Maximize map").performClick()
+            val root = compose.onNodeWithTag("full-screen-map").fetchSemanticsNode().root as ViewRootForTest
+            return (root.view.parent as DialogWindowProvider).window
+        }
+        val grown = maximizedWindow()
+        compose.runOnIdle { assertEquals("The maximized map grows in", R.style.PageGrowAnimation, grown.attributes.windowAnimations) }
+        compose.onNodeWithContentDescription("Restore map").performClick()
+        compose.onNodeWithTag("full-screen-map").assertDoesNotExist()
+
+        animations.value = false
+        val atOnce = maximizedWindow()
+        compose.runOnIdle { assertEquals("Switched off, it is there at once", 0, atOnce.attributes.windowAnimations) }
+        compose.onNodeWithContentDescription("Restore map").performClick()
     }
 
     @Test fun aPlaceOpensItsOwnPhotosAndStaysOpenBeneathTheViewer() {
