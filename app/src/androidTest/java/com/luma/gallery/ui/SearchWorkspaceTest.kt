@@ -21,6 +21,7 @@ import com.luma.gallery.MainActivity
 import com.luma.gallery.data.*
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,7 +33,11 @@ import org.junit.runners.model.Statement
 
 /** Search uses one live query; saved criteria stay separate from the typed search. */
 class SearchWorkspaceTest {
-    private val compose = createAndroidComposeRule<MainActivity>()
+    // The rule's default dispatcher resumes a coroutine on whichever thread finished its work. The count in the search
+    // window is worked out on a worker, so in a test it could be written from there while the window was first being
+    // drawn, and the window then never showed it ("Show results" for good). This one resumes on the main thread, as
+    // the app does.
+    private val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val prefix = "gallery-search-${UUID.randomUUID().toString().take(8)}-"
     private val media = mutableListOf<Uri>()

@@ -11,7 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -66,6 +68,8 @@ class PhotoViewerCloseTest {
     private var video: Uri? = null
     // How far down the page the small picture is; changed by a test to move it as a scroll would.
     private var smallPictureY by mutableStateOf(520.dp)
+    // Where the list with the small picture starts on the page; what is above that edge is under a bar.
+    private var listTop = 0.dp
     // Three 320 x 200 frames in three colours, 150 ms each, looping.
     private val gif = "R0lGODlhQAHIAIEAAChuoP///wAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADwAAACwAAAAAQAHIAAAI/wABCBxIsKDBgwgTKlzIsKHDhx" +
         "AjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1iz" +
@@ -245,6 +249,32 @@ class PhotoViewerCloseTest {
         compose.onNodeWithTag("photo-viewer").assertDoesNotExist()
     }
 
+    /**
+     * The small picture is partly under the bar above its list, scrolled up there. The photo arrives cut off at that
+     * bar's edge as its small picture is, and does not lie over the bar.
+     */
+    @Test fun aPhotoGoingBackUnderABarIsCutOffAtTheBarsEdge() {
+        // The list starts 40 dp below the small picture's top edge.
+        listTop = 560.dp
+        val photo = show(animations = true, smallPicture = true)
+        compose.waitForIdle()
+        val place = places.placeOf(photo.uri)!!
+        val edge = place.area!!.top
+        assertTrue("A third of the small picture is above the list's edge: ${place.bounds}, list from $edge",
+            edge > place.bounds.top + 60f && edge < place.bounds.center.y && place.inView)
+        compose.mainClock.autoAdvance = false
+        swipeDownBy(500f, millis = 200)
+        advanceUntilArrived()
+        val there = capture("viewer-under-bar")
+        val x = place.bounds.center.x.toInt()
+        assertColour("below the bar's edge, in its small picture's place", photoColour, there.getPixel(x, (edge + 30).toInt()))
+        assertColour("above the bar's edge, where its small picture is hidden too", pageColour, there.getPixel(x, (edge - 12).toInt()))
+        assertColour("at the top of its small picture's place", pageColour, there.getPixel(x, (place.bounds.top + 12).toInt()))
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(1, dismissals.get())
+    }
+
     @Test fun fromTheMomentThePhotoIsLetGoATouchReachesThePage() {
         show(animations = true, smallPicture = true)
         compose.waitForIdle()
@@ -397,9 +427,15 @@ class PhotoViewerCloseTest {
                             while (true) if (awaitPointerEvent().type == PointerEventType.Press) pagePresses.incrementAndGet()
                         }
                     }) {
-                        // The photo's small picture, as a page has it: in the photo's colour, cropped square.
-                        if (smallPicture) Box(Modifier.offset(40.dp, smallPictureY).size(120.dp).viewedInPlace(photo.uri, 12.dp)
-                            .background(photoColour, RoundedCornerShape(12.dp)))
+                        // The list the small picture is in: it shows what is below its top edge, and says where it is.
+                        val list = remember { PhotoListArea() }
+                        Box(Modifier.padding(top = listTop).fillMaxSize().clipToBounds().photoListArea(list)) {
+                            CompositionLocalProvider(LocalPhotoListArea provides list) {
+                                // The photo's small picture, as a page has it: in the photo's colour, cropped square.
+                                if (smallPicture) Box(Modifier.offset(40.dp, smallPictureY - listTop).size(120.dp).viewedInPlace(photo.uri, 12.dp)
+                                    .background(photoColour, RoundedCornerShape(12.dp)))
+                            }
+                        }
                     }
                     var open by remember { mutableStateOf(true) }
                     if (open) PhotoViewer(listOf(photo), photo.uri, {}, { dismissals.incrementAndGet(); open = false })

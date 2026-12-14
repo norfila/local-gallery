@@ -112,6 +112,24 @@ class PhotoViewerGestureTest {
         assertEquals(moved.bounds, viewerLeft(1f, 0f, follows, page).clip)
         assertEquals("halfway, it is half the move further", there.y / 2f + start.y / 2f - 125f, viewerLeft(.5f, 0f, follows, page).y, .01f)
 
+        // In a list that starts below a bar, its small picture may be partly under that bar. The photo is cut to the
+        // list's area as it arrives: not at all where it is let go, fully in its place and past it.
+        val list = Rect(0f, 300f, 1_000f, 2_000f)
+        val inList = leaving.to(ThumbnailPlace(place.bounds, corner = 24f, area = list))
+        assertEquals(Rect(0f, 0f, 1_000f, 2_000f), viewerLeft(0f, 0f, inList, page).within)
+        assertEquals(150f, viewerLeft(.5f, 0f, inList, page).within!!.top, .01f)
+        assertEquals(list, viewerLeft(1f, 0f, inList, page).within)
+        assertEquals(list, viewerLeft(1.05f, 0f, inList, page).within)
+        assertEquals("with no list named, nothing more is cut", null, there.within)
+        // The page is thrown upwards right after the photo is let go: a quarter of the small picture is under the bar
+        // while the photo has hardly set off. It is cut to the list's area already, and does not lie over the bar.
+        val under = Rect(place.bounds.left, list.top - place.bounds.height / 4f, place.bounds.right, list.top + place.bounds.height * 3f / 4f)
+        assertEquals(.25f, viewerPlaceHidden(under, list), .001f)
+        assertEquals(0f, viewerPlaceHidden(place.bounds, list), .001f)
+        assertEquals(list, viewerLeft(.1f, 0f, leaving.to(ThumbnailPlace(under, corner = 24f, area = list)), page).within)
+        val halfway = Rect(under.left, under.top + under.height / 8f, under.right, under.bottom + under.height / 8f)
+        assertEquals("an eighth under the bar closes it half", 150f, viewerLeft(0f, 0f, leaving.to(ThumbnailPlace(halfway, corner = 24f, area = list)), page).within!!.top, .5f)
+
         // Come to rest, it stands still and fades over its small picture, and ends unseen: the viewer's window has
         // nothing left in it when it goes, and the two are never seen in different places.
         val fading = viewerLeft(1f, .5f, leaving, page)
@@ -171,5 +189,20 @@ class PhotoViewerGestureTest {
         assertEquals("0:00", formatPlaybackTime(0))
         assertEquals("1:05", formatPlaybackTime(65_000))
         assertEquals("1:01:01", formatPlaybackTime(3_661_000))
+    }
+
+    /** A video is shown only in a view of its own shape, so its pictures are never seen stretched. */
+    @Test fun aVideoIsShownOnlyInAViewOfItsOwnShape() {
+        assertEquals(1f, videoShape(192, 192, 1f), 0f)
+        assertEquals(16f / 9f, videoShape(1_920, 1_080, 1f), .0001f)
+        assertEquals("pixels that are not square count", 16f / 9f, videoShape(1_440, 1_080, 4f / 3f), .0001f)
+        assertEquals("unknown while the player has not said", 0f, videoShape(0, 0, 1f), 0f)
+
+        assertFalse("as large as the page, a square video would be stretched", videoFits(1_080, 2_400, 1f))
+        assertTrue(videoFits(1_080, 1_080, 1f))
+        assertTrue("a pixel lost in rounding does not matter", videoFits(1_080, 607, 16f / 9f))
+        assertTrue("nor the little by which a page differs from a video of nearly its shape", videoFits(1_080, 2_400, .455f))
+        assertFalse("not while the shape is unknown", videoFits(1_080, 2_400, 0f))
+        assertFalse("not before the view has a size", videoFits(0, 0, 1f))
     }
 }

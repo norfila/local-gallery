@@ -9,7 +9,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.luma.gallery.data.Photo
 import com.luma.gallery.data.PhotoLayout
@@ -150,6 +154,80 @@ class PhotoGridTest {
         compose.onNodeWithTag("photo-grid").performTouchInput { swipeUp() }
         compose.runOnIdle { assertEquals(initial, picked.value) }
         compose.onNodeWithTag("photo-tile-0").assertDoesNotExist()
+    }
+
+    /**
+     * A thrown page takes every touch while it runs out, so a tap stops it. While it is fast that is all the tap does;
+     * close to its rest, where it hardly moves any more, the tap also opens the photo under the finger.
+     */
+    @Test fun aTapOnAPageStillRunningOutOpensAPhotoOnlyCloseToItsRest() = tapsOnAPageStillRunningOut(PhotoLayout.GRID)
+
+    @Test fun aTapOnAMasonryPageStillRunningOutOpensAPhotoOnlyCloseToItsRest() = tapsOnAPageStillRunningOut(PhotoLayout.MASONRY)
+
+    private fun tapsOnAPageStillRunningOut(layout: PhotoLayout) {
+        val photos = (0..599).map { photo(it) }
+        val opened = mutableListOf<Photo>()
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) {
+            PhotoGrid(photos, emptySet(), { opened += it }, {}, Modifier.fillMaxSize(), groupByMonth = false, layout = layout)
+        } }
+        compose.waitForIdle()
+        val grid = compose.onNodeWithTag("photo-grid")
+        val rowPitch = compose.onNodeWithTag("photo-tile-3").fetchSemanticsNode().boundsInRoot.top - compose.onNodeWithTag("photo-tile-0").fetchSemanticsNode().boundsInRoot.top
+        val isTile = SemanticsMatcher("a small picture") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("photo-tile-") == true }
+        fun tiles() = compose.onAllNodes(isTile).fetchSemanticsNodes().map { Triple(it.config[SemanticsProperties.TestTag].removePrefix("photo-tile-").toInt(), it.boundsInRoot, it.positionInRoot.y) }
+        // Where the small pictures are, counting what of them is scrolled out of sight, and how far the page has gone
+        // on between two such looks: as far as the small pictures that are in both (one just scrolled out may lag).
+        fun tops() = tiles().associate { (id, _, top) -> id to top }
+        fun gone(from: Map<Int, Float>, to: Map<Int, Float>) = from.keys.filter { it in to }.maxOfOrNull { from.getValue(it) - to.getValue(it) } ?: 0f
+        fun throwPage() = grid.performTouchInput { swipeUp(startY = height * .8f, endY = height * .2f, durationMillis = 80) }
+        compose.mainClock.autoAdvance = false
+
+        // Fast: the tap stops the page and opens nothing.
+        throwPage()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        val before = tops()
+        compose.mainClock.advanceTimeByFrame()
+        assertTrue("The page runs fast: ${gone(before, tops())} px in one screen refresh", gone(before, tops()) > 40f)
+        grid.performTouchInput { click(center) }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals("A tap on a fast page opens no photo", emptyList<Photo>(), opened)
+        val stopped = tops()
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals("The tap stopped the page", 0f, gone(stopped, tops()), 1f)
+
+        // Close to its rest, hardly moving but not yet still: the tap opens the photo under the finger, once. Also
+        // where the finger is at the very edge of a small picture, in the first and in the last column.
+        val inset = with(compose.density) { 4.dp.toPx() }
+        val expected = mutableListOf<Photo>()
+        listOf<Triple<String, (Int) -> Boolean, (Rect) -> Offset>>(
+            Triple("in its middle", { true }, { it.center }),
+            Triple("at the right edge of the last column", { it % 3 == 2 }, { Offset(it.right - inset, it.center.y) }),
+            Triple("at the left edge of the first column", { it % 3 == 0 }, { Offset(it.left + inset, it.center.y) }),
+        ).forEach { (where, column, spot) ->
+            throwPage()
+            var last = tops()
+            var step = 0f
+            var fastest = 0f
+            var frames = 0
+            // It runs fast first, then ever slower: wait for the stretch where it hardly moves but is not yet still.
+            while (frames++ < 900) {
+                compose.mainClock.advanceTimeByFrame()
+                val now = tops()
+                step = gone(last, now)
+                last = now
+                fastest = maxOf(fastest, step)
+                if (fastest > 40f && step <= 2f) break
+            }
+            assertTrue("The page ran fast ($fastest px in one screen refresh) and still moves a little: $step px, after $frames", fastest > 40f && step > 0f && step <= 2f)
+            val gridBounds = grid.fetchSemanticsNode().boundsInRoot
+            val (id, bounds) = tiles().first { (id, bounds) -> column(id) && bounds.top > gridBounds.top + rowPitch && bounds.bottom < gridBounds.bottom - rowPitch }
+            grid.performTouchInput { click(spot(bounds) - gridBounds.topLeft) }
+            repeat(3) { compose.mainClock.advanceTimeByFrame() }
+            expected += photos[id]
+            assertEquals("A tap on a small picture $where opens that photo, once", expected.map(Photo::name), opened.map(Photo::name))
+            compose.mainClock.advanceTimeBy(600)
+        }
+        compose.mainClock.autoAdvance = true
     }
 
     @Test fun masonryLongPressDragUsesVisualTilePositions() {

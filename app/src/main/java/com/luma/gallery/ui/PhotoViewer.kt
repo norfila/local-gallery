@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -111,6 +112,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -136,6 +138,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import android.app.WallpaperManager
 import android.view.WindowManager
@@ -342,7 +345,7 @@ fun PhotoViewer(
                     val now = if (going.place != null) places.placeOf(photo.uri) else null
                     if (now != null && now !== followed.reported) {
                         followed.reported = now
-                        followed.going = going.to(ThumbnailPlace(now.bounds.translate(-viewerOrigin), now.corner))
+                        followed.going = going.to(now.from(viewerOrigin))
                     }
                     viewerLeft(closeProgress, max(handOver, awayFade), followed.going ?: going, viewerSize)
                 }
@@ -369,7 +372,7 @@ fun PhotoViewer(
                 val going = ViewerLeaving(
                     from = viewerPulled(Offset(dismissX, dismissOffset), grab, viewerSize, dismissThresholdPx),
                     picture = pictureOnPage(shown, viewerSize),
-                    place = place?.let { ThumbnailPlace(it.bounds.translate(-viewerOrigin), it.corner) },
+                    place = place?.from(viewerOrigin),
                     velocity = velocity,
                 )
                 leaving = going
@@ -470,7 +473,10 @@ fun PhotoViewer(
                         if (clip == null) drawContent() else {
                             cut.rewind()
                             cut.addRoundRect(RoundRect(clip, CornerRadius(now.corner)))
-                            clipPath(cut) { this@drawWithContent.drawContent() }
+                            // And to the list its small picture is in, so that it goes under the bar above that list
+                            // where its small picture does, rather than over it.
+                            val within = now.within ?: Rect(Offset.Zero, size)
+                            clipRect(within.left, within.top, within.right, within.bottom) { clipPath(cut) { this@drawWithContent.drawContent() } }
                         }
                     }
             ) {
@@ -660,9 +666,11 @@ internal val ViewerArrivedKey = SemanticsPropertyKey<Boolean>("ViewerArrived")
 /**
  * How the viewer draws its photo at one moment of a pull or of its leaving: moved by [x] and [y], at [scale] of its
  * size, with [alpha] of it showing and [dark] of the black behind it; what shows of it is cut to [clip], a place in
- * the viewer with corners rounded by [corner], or is all of it (null).
+ * the viewer with corners rounded by [corner], or is all of it (null), and besides to what lies [within] a part of
+ * the viewer, where there is such a limit.
  */
-internal class ViewerPose(val x: Float, val y: Float, val scale: Float, val alpha: Float, val dark: Float, val clip: Rect? = null, val corner: Float = 0f)
+internal class ViewerPose(val x: Float, val y: Float, val scale: Float, val alpha: Float, val dark: Float, val clip: Rect? = null, val corner: Float = 0f,
+    val within: Rect? = null)
 
 /**
  * A photo let go to leave: [from] where it was pulled to, with the [picture] on the page that size, to [place] in the
@@ -713,7 +721,8 @@ internal fun pictureOnPage(shown: IntSize?, page: Size): Size {
  * Into the place of its small picture, [way] is where a spring has it: 0 where it was let go, 1 in that place, and a
  * little more than 1 while it is past it. It moves and shrinks until it covers that place, as the small picture does,
  * and what shows of it goes from the whole picture to that place's shape, so it ends as the small picture it becomes.
- * Past the place all of that goes on in step, so it is a little smaller there and still shows only picture. Come to
+ * Past the place all of that goes on in step, so it is a little smaller there and still shows only picture. Where
+ * the place says which area of the screen its list shows, the photo is cut to that area as it arrives. Come to
  * rest it stands still and fades by [handOver] (0 to 1) over the small picture that is back beneath it by then, and
  * ends unseen. The two are never both seen in different places.
  * With no such place, [way] is the part of the time gone (0 to 1): it goes on down, a little smaller, and fades.
@@ -735,7 +744,21 @@ internal fun viewerLeft(way: Float, handOver: Float, leaving: ViewerLeaving, pag
         scale = lerp(from.scale, cover, way), alpha = 1f - handOver.coerceIn(0f, 1f),
         dark = from.dark * (1f - within),
         clip = lerp(whole, place.bounds, way), corner = place.corner * within,
+        // Let go, it is above everything; arrived, it is in the list like its small picture. In between the limit
+        // closes in from the whole page to the list's area, so nothing is cut off it at one stroke. It is closed at
+        // once where the page is scrolled meanwhile and the small picture goes under a bar: the photo, still on its
+        // way, would lie over that bar.
+        within = place.area?.let { area -> lerp(Rect(Offset.Zero, page), area, max(within, (viewerPlaceHidden(place.bounds, area) * 4f).coerceAtMost(1f))) },
     )
+}
+
+/** How much of a small picture's [place] is outside the [area] its list shows: none of it (0) to all of it (1). */
+internal fun viewerPlaceHidden(place: Rect, area: Rect): Float {
+    val all = place.width * place.height
+    if (all <= 0f) return 0f
+    val seen = (min(place.right, area.right) - max(place.left, area.left)).coerceAtLeast(0f) *
+        (min(place.bottom, area.bottom) - max(place.top, area.top)).coerceAtLeast(0f)
+    return (1f - seen / all).coerceIn(0f, 1f)
 }
 
 /** How far, in pixels, a photo [leaving] for the place of its small picture has to go: its middle, or its edges where those go further. */
@@ -861,6 +884,10 @@ private class ViewerVideo(val player: ExoPlayer) {
     var buffering by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var rendered by mutableStateOf(false)
+    /** The video's width to its height as it is shown, or 0 while the player has not said. */
+    var shape by mutableFloatStateOf(0f)
+    /** Whether the video's view has the video's shape, so that its pictures are let be seen. */
+    var fitted by mutableStateOf(false)
     var durationMs by mutableLongStateOf(0L)
     var muted by mutableStateOf(false)
     private var currentUri: String? = null
@@ -869,6 +896,8 @@ private class ViewerVideo(val player: ExoPlayer) {
         if (photo?.uri == currentUri) return
         currentUri = photo?.uri
         rendered = false
+        shape = 0f
+        fitted = false
         failed = false
         durationMs = photo?.durationMillis ?: 0L
         if (photo == null) {
@@ -908,6 +937,9 @@ private fun rememberViewerVideo(context: Context): ViewerVideo {
             }
             override fun onPlayerError(error: PlaybackException) { video.failed = true }
             override fun onRenderedFirstFrame() { video.rendered = true }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                video.shape = videoShape(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio)
+            }
         }
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) video.player.pause() }
         video.player.addListener(listener)
@@ -947,15 +979,34 @@ private fun VideoPage(photo: Photo, active: Boolean, video: ViewerVideo, showCon
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        // The video's pictures stay unseen until its view has the video's shape. That view starts as
+                        // large as the page and is fitted a screen refresh or two after the first picture is there:
+                        // shown at once, the first picture of every video flashed stretched over the whole page,
+                        // behind the small picture standing in for it.
+                        videoSurfaceView?.let { surface ->
+                            surface.alpha = 0f
+                            surface.addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+                                video.fitted = videoFits(right - left, bottom - top, video.shape)
+                                view.alpha = if (video.fitted) 1f else 0f
+                            }
+                        }
                     }
                 },
-                update = { it.player = video.player },
+                update = { view ->
+                    view.player = video.player
+                    // Asked here too: a video with the page's own shape is fitted without its view changing size.
+                    view.videoSurfaceView?.let {
+                        video.fitted = videoFits(it.width, it.height, video.shape)
+                        it.alpha = if (video.fitted) 1f else 0f
+                    }
+                },
                 onRelease = { it.player = null },
-                modifier = Modifier.fillMaxSize(),
+                // Fitted here, together with taking the small picture away, as soon as the player says the shape.
+                modifier = video.shape.let { shape -> if (shape > 0f) Modifier.aspectRatio(shape) else Modifier.fillMaxSize() },
             )
         }
-        // The thumbnail covers the surface until the first frame arrives, so swiping never flashes black.
-        if (!active || !video.rendered) {
+        // The thumbnail covers the surface until the first frame arrives and is let be seen, so swiping never flashes black.
+        if (!active || !video.rendered || !video.fitted) {
             AsyncImage(rememberThumbnailRequest(photo), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
         when {
@@ -974,6 +1025,14 @@ private fun VideoPage(photo: Photo, active: Boolean, video: ViewerVideo, showCon
         }
     }
 }
+
+/** A video's width to its height as it is shown, from its size in pixels and the shape of one pixel; 0 while that is unknown. */
+internal fun videoShape(width: Int, height: Int, pixelShape: Float): Float =
+    if (width <= 0 || height <= 0) 0f else width * (if (pixelShape > 0f) pixelShape else 1f) / height
+
+/** Whether a view of [width] by [height] has a video's [shape], its width to its height, near enough to show the video unstretched. */
+internal fun videoFits(width: Int, height: Int, shape: Float): Boolean =
+    shape > 0f && width > 0 && height > 0 && abs(width.toFloat() / height / shape - 1f) <= .03f
 
 @Composable
 private fun VideoControls(video: ViewerVideo) {

@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -95,6 +96,9 @@ internal class PhotoSelectionDrag(
         return if (selecting) initialSelection + range else initialSelection - range
     }
 }
+
+/** The margin left and right of the small pictures. */
+private val PhotoGridSideMargin = 12.dp
 
 @Composable
 internal fun PhotoGrid(
@@ -147,17 +151,47 @@ internal fun PhotoGrid(
     val edge = with(density) { 56.dp.toPx() }
     val scrollStep = with(density) { 18.dp.toPx() }
 
+    // The lists say where their small pictures are from the inner edge of the margin at the side, a finger from the
+    // list's own edge.
+    val side = with(density) { PhotoGridSideMargin.toPx() }
     fun hitIndex(position: Offset): Int? {
         if (layout == PhotoLayout.MASONRY) {
             return masonryState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                item.key in indices && Rect(item.offset.x.toFloat(), item.offset.y.toFloat(),
-                    (item.offset.x + item.size.width).toFloat(), (item.offset.y + item.size.height).toFloat()).contains(position)
+                item.key in indices && Rect(item.offset.x + side, item.offset.y.toFloat(),
+                    item.offset.x + side + item.size.width, (item.offset.y + item.size.height).toFloat()).contains(position)
             }?.let { indices[it.key] }
         }
         return gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-            item.key in indices && Rect(item.offset.x.toFloat(), item.offset.y.toFloat(),
-                (item.offset.x + item.size.width).toFloat(), (item.offset.y + item.size.height).toFloat()).contains(position)
+            item.key in indices && Rect(item.offset.x + side, item.offset.y.toFloat(),
+                item.offset.x + side + item.size.width, (item.offset.y + item.size.height).toFloat()).contains(position)
         }?.let { indices[it.key] }
+    }
+
+    // A tap on a page that still runs out after being thrown stops it. Close to its rest it also opens the photo
+    // under the finger, which the small picture itself cannot do then: the list takes every touch while it moves.
+    val coasting = remember { PageCoasting() }
+    val fling = rememberCoastingFling(coasting)
+    val tapWithin = with(density) { CoastingTapWithin.toPx() }
+    val photoAt by rememberUpdatedState { position: Offset -> hitIndex(position)?.let(orderedUris::getOrNull)?.let { uri -> photos.firstOrNull { it.uri == uri } } }
+    val tapped by rememberUpdatedState(click)
+    val coastingTapModifier = Modifier.pointerInput(tapWithin) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            // Asked as the finger comes down: the touch itself stops the page a moment later.
+            if (!coasting.nearlyAtRest(tapWithin)) return@awaitEachGesture
+            val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                var lifted: PointerInputChange? = null
+                while (lifted == null) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    // A second finger, or a finger that moves on: not a tap.
+                    if (change == null || event.changes.size > 1 || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull null
+                    if (!change.pressed) lifted = change
+                }
+                lifted
+            } ?: return@awaitEachGesture
+            photoAt(up.position)?.let { tapped(it) }
+        }
     }
 
     LaunchedEffect(drag != null) {
@@ -262,12 +296,16 @@ internal fun PhotoGrid(
     }
     val gridDescription = if (list) stringResource(layout.labelRes) else stringResource(R.string.grid_state, stringResource(layout.labelRes),
         pluralStringResource(R.plurals.column_count, gridColumns, gridColumns))
-    val gridModifier = modifier.fillMaxWidth().then(densityModifier).then(selectionModifier).testTag("photo-grid")
-        .semantics { stateDescription = gridDescription }
-    val padding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomContentPadding)
+    // Where the list is on the screen, for a photo on its way back into its small picture: it is cut to this area,
+    // so it goes under the bar above the list as its small picture does.
+    val listArea = remember { PhotoListArea() }
+    val gridModifier = modifier.fillMaxWidth().then(densityModifier).then(selectionModifier).then(coastingTapModifier).testTag("photo-grid")
+        .semantics { stateDescription = gridDescription }.photoListArea(listArea)
+    val padding = PaddingValues(start = PhotoGridSideMargin, end = PhotoGridSideMargin, bottom = bottomContentPadding)
+    CompositionLocalProvider(LocalPhotoListArea provides listArea) {
     if (layout == PhotoLayout.MASONRY) {
         LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(columns.coerceIn(1, 6)), state = masonryState,
-            modifier = gridModifier, contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalItemSpacing = 5.dp) {
+            modifier = gridModifier, contentPadding = padding, flingBehavior = fling, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalItemSpacing = 5.dp) {
             sections.forEach { (month, entries) ->
                 if (month.isNotEmpty()) item(key = "header-$month", span = StaggeredGridItemSpan.FullLine, contentType = "month") {
                     PhotoMonthHeader(month, entries, selected, onSelectionChange)
@@ -281,7 +319,7 @@ internal fun PhotoGrid(
     } else {
         // The list is a one-column grid, so range selection and auto-scroll work unchanged.
         LazyVerticalGrid(columns = GridCells.Fixed(gridColumns), state = gridState,
-            modifier = gridModifier, contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(if (list) 2.dp else 5.dp)) {
+            modifier = gridModifier, contentPadding = padding, flingBehavior = fling, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(if (list) 2.dp else 5.dp)) {
             sections.forEach { (month, entries) ->
                 if (month.isNotEmpty()) item(key = "header-$month", span = { GridItemSpan(maxLineSpan) }, contentType = "month") {
                     PhotoMonthHeader(month, entries, selected, onSelectionChange)
@@ -294,6 +332,7 @@ internal fun PhotoGrid(
                 }
             }
         }
+    }
     }
 }
 
