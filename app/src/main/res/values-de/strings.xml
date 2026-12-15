@@ -254,6 +254,7 @@
     <string name="nav_countries">Länder</string>
     <string name="nav_statistics">Statistik</string>
     <string name="stats_subtitle">Auf deinem Handy aus deinen Fotos und Videos ermittelt.</string>
+    <string name="stats_counting_countries">Länder werden gezählt …</string>
     <string name="stats_reading">Details von %1$s der %2$s Elemente gelesen. Kameras, Bewertungen und Orte kommen beim Weiterlesen hinzu.</string>
     <string name="stats_section_overview">Überblick</string>
     <string name="stats_storage">Belegter Speicher</string>
@@ -368,7 +369,9 @@
     </plurals>
     <string name="album_missing">Dieses Album existiert nicht mehr.</string>
     <string name="album_add_photos">Fotos hinzufügen</string>
-    <string name="album_folders_chip">Ordner · %d</string>
+    <string name="album_view_empty_message">Nichts in diesem Album passt zu dieser Ansicht.</string>
+    <string name="album_view_show_all">Alle Elemente zeigen</string>
+    <string name="album_view_choose">Wählen, was dieses Album zeigt</string>
     <string name="album_options">Albumoptionen</string>
     <string name="album_linked_photos_stay">Fotos aus verknüpften Ordnern bleiben in diesem Album. Entferne die Ordnerverknüpfung, um sie auszuschließen.</string>
     <string name="album_remove_links">Direkt verknüpfte Fotos aus dem Album entfernen</string>
@@ -382,7 +385,6 @@
     <string name="album_delete_title">%s löschen?</string>
     <string name="album_delete_message">Dadurch werden das Album und seine Verknüpfungen entfernt. Deine Fotos und Ordner bleiben an ihrem ursprünglichen Ort.</string>
     <string name="album_keep">Album behalten</string>
-    <string name="album_virtual">Virtuelles Album</string>
     <string name="album_summary">%1$s · %2$s</string>
     <string name="album_name">Albumname</string>
     <string name="album_name_explanation">Ein Album sammelt Verweise auf deine Fotos. Die Originale bleiben, wo sie sind.</string>
@@ -444,8 +446,13 @@
     <string name="settings_appearance">Darstellung</string>
     <string name="settings_start_page">Startseite</string>
     <string name="settings_navigation">Navigationsleiste</string>
-    <string name="navigation_sheet_intro">Die Leiste unten in der Mediathek. Die Mediathek ist immer dabei: Ein zweites Tippen darauf öffnet Fotos, Videos und Ordner.</string>
-    <string name="navigation_pages">Seiten</string>
+    <string name="navigation_sheet_intro">Die Leiste unten in der Mediathek. Die Mediathek ist immer dabei: Ein zweites Tippen darauf öffnet Fotos, Videos und Ordner. Ziehe eine Seite am Griff, um die Reihenfolge zu ändern.</string>
+    <string name="navigation_in_bar">In der Leiste</string>
+    <string name="navigation_more_pages">Weitere Seiten</string>
+    <string name="navigation_move_up">Nach oben</string>
+    <string name="navigation_move_down">Nach unten</string>
+    <string name="navigation_add">%s hinzufügen</string>
+    <string name="navigation_remove">%s entfernen</string>
     <string name="navigation_library_fixed">Immer in der Leiste</string>
     <plurals name="navigation_full">
         <item quantity="one">Bis zu %d Seite passt in die Leiste</item>
@@ -459,7 +466,7 @@
     <string name="navigation_size_medium">Mittel</string>
     <string name="navigation_size_large">Groß</string>
     <string name="settings_rotate_viewer_only">Nur beim Ansehen von Fotos drehen</string>
-    <string name="settings_rotate_viewer_only_subtitle">Die Mediathek bleibt hochkant; Fotos und der Editor drehen sich mit dem Handy.</string>
+    <string name="settings_rotate_viewer_only_subtitle">Die Mediathek bleibt hochkant; Fotos, der Editor und die Vollbildkarte drehen sich mit dem Handy.</string>
     <string name="settings_folders_per_row">Ordner pro Reihe</string>
     <string name="settings_scan">Mediathek scannen</string>
     <string name="settings_scan_subtitle">Fotos, Videos und Metadaten</string>
@@ -546,9 +553,9 @@
     <string name="hidden_picker_unavailable">Die Ordnerauswahl von Android ist nicht verfügbar.</string>
 
     <!-- Map privacy -->
-    <string name="map_privacy_title">Fotostandorte und die Karte</string>
+    <string name="map_privacy_title">Deine Orte und die Karte</string>
     <string name="map_privacy_body">Fotokoordinaten verlassen nie dein Telefon, und Länder werden offline erkannt. Um die Karte zu zeichnen, lädt Gallery Kartenkacheln von OpenFreeMap (Einfach) oder EOX (Satellit). Wie bei jedem Kartendienst sehen diese Server, welche Bereiche geladen werden. Das kann Hinweise darauf geben, wo deine Fotos entstanden sind.</string>
-    <string name="map_privacy_show">Über Fotostandorte</string>
+    <string name="map_privacy_show">Karte &amp; Privatsphäre</string>
     <string name="map_consent_title">Online-Karte laden?</string>
     <string name="map_consent_body">Die Koordinaten deiner Fotos bleiben auf dem Handy. Um die Karte zu zeichnen, lädt Gallery Kartenbilder von OpenFreeMap (Einfach) oder EOX (Satellit). Diese Server sehen deine IP-Adresse und welche Gebiete geladen werden. Das kann verraten, wo deine Fotos entstanden sind.</string>
     <string name="map_consent_off_title">Die Online-Karte ist aus</string>
@@ -608,12 +615,15 @@
     <string name="map_no_locations_title">Keine Standorte in dieser Ansicht</string>
     <string name="map_no_photos_message">Wähle Fotos aus oder passe deine Filter an, um ihre Standorte zu erkunden.</string>
     <string name="map_no_gps_message">Diese Fotos haben keine GPS-Metadaten. Fotos mit gespeicherten Koordinaten erscheinen hier.</string>
-    <string name="map_fit">Alle Fotostandorte anzeigen</string>
     <string name="map_loading">Wird geladen…</string>
-    <plurals name="map_photo_count">
-        <item quantity="one">%d Foto auf der Karte</item>
-        <item quantity="other">%d Fotos auf der Karte</item>
+    <plurals name="map_fit_all">
+        <item quantity="one">%d Foto auf der Karte zeigen</item>
+        <item quantity="other">Alle %d Fotos auf der Karte zeigen</item>
     </plurals>
+    <string name="map_kind">Kartentyp</string>
+    <string name="map_kind_close">Kartentyp schließen</string>
+    <string name="map_credits">Kartenquellen</string>
+    <string name="map_credits_hide">Kartenquellen ausblenden</string>
     <string name="map_place_title">Ein Ort zum Erinnern</string>
     <plurals name="map_place_count">
         <item quantity="one">%d Foto an diesem Ort</item>

@@ -13,6 +13,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -47,6 +51,7 @@ class RotationTest {
             val preferences = AppPreferences(context)
             val start = preferences.startPage()
             val rotate = preferences.rotateOnlyInViewer()
+            val online = preferences.onlineMap()
             try {
                 preferences.setStartPage(StartPage.LIBRARY)
                 preferences.setRotateOnlyInViewer(true)
@@ -61,6 +66,7 @@ class RotationTest {
                 image?.let { context.contentResolver.delete(it, null, null) }
                 preferences.setStartPage(start)
                 preferences.setRotateOnlyInViewer(rotate)
+                if (online == null) preferences.forgetOnlineMapChoice() else preferences.setOnlineMap(online)
             }
         }
     } }
@@ -92,6 +98,20 @@ class RotationTest {
         compose.runOnIdle { ViewModelProvider(compose.activity)[GalleryViewModel::class.java].changeRotateOnlyInViewer(false) }
         compose.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+    }
+
+    @Test fun theFullScreenMapTurnsWithThePhoneLikeAPhoto() {
+        if (context.resources.configuration.smallestScreenWidthDp >= 600) return // Tablets always turn freely.
+        waitForPhoto()
+        compose.runOnIdle { ViewModelProvider(compose.activity)[GalleryViewModel::class.java].changeOnlineMap(true) }
+        compose.onNode(hasText("Map") and hasAnyAncestor(hasTestTag("floating-navigation"))).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("map-maximize").fetchSemanticsNodes().isNotEmpty() }
+        // The map on its page stays upright with the library.
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT, compose.activity.requestedOrientation)
+        compose.onNodeWithTag("map-maximize").performClick()
+        compose.waitUntil(10_000) { compose.activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        compose.onNodeWithContentDescription("Restore map").performClick()
+        compose.waitUntil(10_000) { compose.activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT }
     }
 
     @Test fun openPhotoReturnsAfterTheActivityIsRebuilt() {

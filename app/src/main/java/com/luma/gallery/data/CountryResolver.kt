@@ -13,20 +13,20 @@ import java.util.Locale
  */
 class CountryResolver(context: Context) {
     private val applicationContext = context.applicationContext
-    private val cache = object : LinkedHashMap<Pair<Double, Double>, Country?>(256, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Double, Double>, Country?>?): Boolean = size > 10_000
-    }
 
-    @Synchronized
     fun resolve(latitude: Double, longitude: Double): Country? {
         val coordinate = latitude to longitude
-        if (cache.containsKey(coordinate)) return cache[coordinate]
-        return getIndex(applicationContext).resolve(latitude, longitude).also { cache[coordinate] = it }
+        synchronized(cache) { if (cache.containsKey(coordinate)) return cache[coordinate] }
+        return getIndex(applicationContext).resolve(latitude, longitude).also { synchronized(cache) { cache[coordinate] = it } }
     }
 
     companion object {
         const val COASTAL_TOLERANCE_KM = 25.0
         @Volatile private var sharedIndex: CountryIndex? = null
+        // Shared by every resolver while the app runs, so the Statistics and Countries pages look each place up once.
+        private val cache = object : LinkedHashMap<Pair<Double, Double>, Country?>(256, .75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Double, Double>, Country?>?): Boolean = size > 50_000
+        }
 
         private fun getIndex(context: Context): CountryIndex = sharedIndex ?: synchronized(this) {
             sharedIndex ?: readIndex(context).also { sharedIndex = it }

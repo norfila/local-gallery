@@ -11,7 +11,8 @@ import org.junit.Test
  */
 class PhotoListingScopeTest {
     private fun scope(albumId: Long? = null, library: Boolean = true, shortcut: LibraryShortcut = LibraryShortcut.ALL, folder: String? = null,
-        hidden: Boolean = false, favorites: Boolean = false) = photoListingScope(albumId, library, shortcut, folder, hidden, favorites)
+        hidden: Boolean = false, favorites: Boolean = false, albumView: LibraryShortcut = LibraryShortcut.ALL, albumFolder: String? = null) =
+        photoListingScope(albumId, library, shortcut, folder, hidden, favorites, albumView, albumFolder)
 
     @Test fun anOpenAlbumListsOtherPhotosThanTheListOfAlbumsOrAnotherAlbum() {
         val albums = scope(library = false)
@@ -33,5 +34,15 @@ class PhotoListingScopeTest {
         assertEquals("the map, countries and the list of albums list every photo", all, scope(library = false))
         assertEquals("whatever the library was last showing", all, scope(library = false, shortcut = LibraryShortcut.VIDEOS, folder = "primary:Pictures/Trip/"))
         assertEquals("Hidden wins over the shortcut it was opened from", scope(hidden = true), scope(hidden = true, shortcut = LibraryShortcut.VIDEOS))
+    }
+
+    @Test fun anAlbumsViewsListTheirOwnPhotosAndItsFoldersViewKeepsAll() {
+        fun album(view: LibraryShortcut, folder: String? = null) = scope(albumId = 7, library = false, albumView = view, albumFolder = folder)
+        val all = album(LibraryShortcut.ALL)
+        val others = listOf(album(LibraryShortcut.PHOTOS), album(LibraryShortcut.VIDEOS), album(LibraryShortcut.FOLDERS, "primary:Pictures/Trip/"),
+            album(LibraryShortcut.FOLDERS, "primary:Pictures/Other/"), scope(albumId = 8, library = false, albumView = LibraryShortcut.PHOTOS))
+        assertEquals("each differs from the others and from the whole album", others.size + 1, (others + all).toSet().size)
+        assertEquals("the folders view lists every photo of the album, to sort them into folders", all, album(LibraryShortcut.FOLDERS))
+        assertEquals("the library's own view does not change an album", all, scope(albumId = 7, library = false, shortcut = LibraryShortcut.VIDEOS))
     }
 }

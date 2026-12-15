@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -88,11 +89,13 @@ class MapStylesUiTest {
         compose.setContent { GalleryTheme(ThemeMode.LIGHT) { PhotoMapScreen(listOf(photo), true, {}, {}, onlineMap = true, onOnlineMapChange = { choice.set(it) }) } }
         // The question before loading already explained the map, so the note no longer opens by itself.
         compose.onNodeWithTag("map-privacy-note").assertDoesNotExist()
+        openCreditsFromTheirButton()
         compose.onNodeWithTag("map-privacy-info").performClick()
         compose.onNodeWithTag("map-privacy-note").assertExists()
-        compose.onNodeWithText("Photo locations and the map").assertExists()
+        compose.onNodeWithText("Your places and the map").assertExists()
         compose.onNodeWithText("Got it").performClick()
         compose.onNodeWithTag("map-privacy-note").assertDoesNotExist()
+        openCreditsFromTheirButton()
         compose.onNodeWithTag("map-privacy-info").performClick()
         compose.onNodeWithText("Turn off online map").performClick()
         assertEquals(false, choice.get())
@@ -113,21 +116,91 @@ class MapStylesUiTest {
             }
         }
         compose.onNodeWithText("Your photo atlas").assertDoesNotExist()
+        compose.onNodeWithTag("map-kind").performClick()
         compose.onNodeWithTag("map-style-simple").assertIsSelected()
+        androidx.test.espresso.Espresso.pressBack()
         awaitRenderedMap()
         compose.waitUntil("a count on the single photo's bubble", 10_000) { countShownAtCenter() }
         capture("map-simple-light")
         openSinglePhotoFromItsBubble(openedPhoto)
 
+        compose.onNodeWithTag("map-kind").performClick()
+        // The button grows into the card of map types; a choice shows as chosen for a moment, then the card closes.
+        compose.onNodeWithTag("map-kind-menu").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close map type").assertExists()
         compose.onNodeWithTag("map-style-satellite").performClick()
+        compose.onNodeWithTag("map-kind-menu").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Map type").assertExists()
+        compose.onNodeWithTag("map-kind").performClick()
         compose.onNodeWithTag("map-style-satellite").assertIsSelected()
+        capture("map-kind-card-light")
+        // Its cross closes it again.
+        compose.onNodeWithTag("map-kind").performClick()
+        compose.onNodeWithTag("map-kind-menu").assertDoesNotExist()
         awaitRenderedMap()
+        showCredits()
         compose.onNodeWithText(SATELLITE_CREDIT).assertExists()
         compose.onNodeWithText(SATELLITE_DATA_CREDIT).assertExists()
-        compose.onNodeWithText("1 photo on the map").assertExists()
+        compose.onNodeWithTag("map-credits-close").performClick()
+        compose.onNodeWithContentDescription("Show 1 photo on the map").assertExists()
         compose.waitUntil("a count on the single photo's bubble", 10_000) { countShownAtCenter() }
         capture("map-satellite-light")
         openSinglePhotoFromItsBubble(openedPhoto)
+    }
+
+    @Test fun creditsShowFirstThenFoldIntoTheirButtonAndStayWhenOpenedAgain() {
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { PhotoMapScreen(listOf(photo), true, {}, {}, onlineMap = true, onOnlineMapChange = {}) } }
+        // Shown while the map loads, folded five seconds after it has; shown by themselves, only the credits.
+        compose.onNodeWithText("© OpenStreetMap").assertExists()
+        compose.onNodeWithTag("map-privacy-info").assertDoesNotExist()
+        awaitRenderedMap()
+        // Five seconds on the test clock, which does not move by itself while nothing on screen moves.
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.waitUntil("the credits folded into their button", 15_000) {
+            compose.onAllNodesWithTag("map-credits-button").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("map-credits").assertDoesNotExist()
+        capture("map-credits-folded")
+        // Opened again, they grow out of the (i), which keeps its place, and stay until closed.
+        val folded = compose.onNodeWithTag("map-credits-button").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("map-credits-button").performClick()
+        compose.mainClock.advanceTimeBy(8_000)
+        capture("map-credits-open")
+        // The open card starts at the (i)'s corner, the (i) in its bottom start.
+        val opened = compose.onNodeWithTag("map-credits").fetchSemanticsNode().boundsInRoot
+        assertEquals("the (i) keeps its corner", folded.left, opened.left, 1f)
+        assertEquals("the (i) keeps its corner", folded.bottom, opened.bottom, 1f)
+        compose.onNodeWithText("© OpenStreetMap").assertExists()
+        // The line on photo locations sits level with the (i), whose middle it shares.
+        val info = compose.onNodeWithTag("map-credits-info-close").fetchSemanticsNode().boundsInRoot
+        val privacy = compose.onNodeWithTag("map-privacy-info").fetchSemanticsNode().boundsInRoot
+        assertEquals("level with the (i)", info.center.y, privacy.center.y, 1f)
+        // The map-type menu holds only the map types: the link is the one in the credits.
+        compose.onNodeWithTag("map-kind").performClick()
+        assertEquals(1, compose.onAllNodesWithText("Map & privacy").fetchSemanticsNodes().size)
+        androidx.test.espresso.Espresso.pressBack()
+        // The (i) closes them as well as their cross, and opens them again.
+        compose.onNodeWithTag("map-credits-info-close").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithTag("map-credits").assertDoesNotExist()
+        compose.onNodeWithTag("map-credits-button").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithTag("map-credits-close").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithTag("map-credits").assertDoesNotExist()
+    }
+
+    /** Opens the credits from their (i) button, folding them first if they show by themselves. */
+    private fun openCreditsFromTheirButton() {
+        if (compose.onAllNodesWithTag("map-credits-close").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("map-credits-close").performClick()
+        compose.onNodeWithTag("map-credits-button").performClick()
+    }
+
+    /** Opens the credits when they have folded into their button. */
+    private fun showCredits() {
+        if (compose.onAllNodesWithTag("map-credits-button").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("map-credits-button").performClick()
+        }
     }
 
     /**
@@ -171,10 +244,12 @@ class MapStylesUiTest {
                 }
             }
         }
+        compose.onNodeWithTag("map-kind").performClick()
         compose.onNodeWithTag("map-style-satellite").performClick()
         compose.runOnIdle { showMap.value = false }
         compose.waitForIdle()
         compose.runOnIdle { showMap.value = true }
+        compose.onNodeWithTag("map-kind").performClick()
         compose.onNodeWithTag("map-style-satellite").assertIsSelected()
     }
 

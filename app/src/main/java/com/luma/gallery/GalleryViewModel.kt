@@ -15,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.luma.gallery.data.AndroidFavoriteSync
 import com.luma.gallery.data.Album
+import com.luma.gallery.data.CountryResolver
 import com.luma.gallery.data.LibraryStamp
 import com.luma.gallery.data.LibraryStore
 import com.luma.gallery.data.MediaRepository
@@ -44,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -213,6 +215,24 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private var countriesPrepared = false
+
+    /**
+     * Once per app start, a moment after the library is in: reads the country borders and looks up the photos'
+     * places in the background, so Statistics and Countries do not wait for that when they open. Kept in memory only.
+     */
+    private fun prepareCountries() {
+        if (countriesPrepared) return
+        val located = photos.filter { it.hasLocation }
+        if (located.isEmpty()) return
+        countriesPrepared = true
+        viewModelScope.launch(Dispatchers.Default) {
+            delay(COUNTRIES_PREPARE_DELAY_MILLIS)
+            val resolver = CountryResolver(getApplication())
+            located.forEach { photo -> ensureActive(); resolver.resolve(photo.latitude!!, photo.longitude!!) }
+        }
+    }
+
     private fun refreshLibrary(forceMetadata: Boolean, forceHiddenScan: Boolean = false) {
         val previous = scan
         previous?.cancel()
@@ -289,6 +309,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 }
                 loaded = initial.size
                 if (unpublished) publishPhotos(enriched.toList())
+                prepareCountries()
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
                 scanStamp = null // Tried again on the next return.
@@ -368,7 +389,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         preferences.setStatisticsSections(updated); statisticsSections = updated
     }
     fun changePureBlack(black: Boolean) { preferences.setPureBlack(black); pureBlack = black }
-    /** The floating bar at the bottom: its pages (Library first), labels and size, as chosen in Settings. */
+    /** The floating bar at the bottom: its pages (Library always among them), labels and size, as chosen in Settings. */
     var navigationItems by mutableStateOf(preferences.navigationItems())
         private set
     var navigationLabels by mutableStateOf(preferences.navigationLabels())
@@ -377,6 +398,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         private set
     fun showNavigationItem(item: NavigationItem, shown: Boolean) {
         val updated = NavigationItem.normalized(if (shown) navigationItems + item else navigationItems - item)
+        preferences.setNavigationItems(updated); navigationItems = updated
+    }
+    /** Moves a page [by] places along the bar (Settings), Library too. */
+    fun moveNavigationItem(item: NavigationItem, by: Int) {
+        val updated = NavigationItem.moved(navigationItems, item, by)
+        if (updated == navigationItems) return
         preferences.setNavigationItems(updated); navigationItems = updated
     }
     fun changeNavigationLabels(labels: Boolean) { preferences.setNavigationLabels(labels); navigationLabels = labels }
@@ -507,6 +534,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 }
 
 /** Photos whose details a library scan reads at the same time. */
+/** How long after the library is in before the country borders are read, so they do not slow down the first screen. */
+private const val COUNTRIES_PREPARE_DELAY_MILLIS = 1_500L
 private const val METADATA_READERS = 3
 
 /** Read details kept in one transaction. */

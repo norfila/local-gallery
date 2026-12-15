@@ -49,11 +49,21 @@ enum class NavigationItem(@StringRes val labelRes: Int) {
         /** Five fit side by side on a phone, labels included. */
         const val MAX = 5
 
-        /** Library plus at least one other page, in the bar's order, at most [MAX]; anything else is the default bar. */
+        /**
+         * The pages in the order the user put them, Library always among them (first, when it was missing), and at
+         * least one other page, at most [MAX] in all; anything else is the default bar.
+         */
         fun normalized(items: Collection<NavigationItem>): List<NavigationItem> {
-            val chosen = items.toSet() + LIBRARY
-            val ordered = entries.filter { it in chosen }
+            val ordered = (if (LIBRARY in items) items.toList() else listOf(LIBRARY) + items).distinct()
             return if (ordered.size !in 2..MAX) defaults else ordered
+        }
+
+        /** [items] with [item] moved [by] places along the bar, Library too; a page stops at either end. */
+        fun moved(items: List<NavigationItem>, item: NavigationItem, by: Int): List<NavigationItem> {
+            val from = items.indexOf(item)
+            if (from < 0) return items
+            val to = (from + by).coerceIn(0, items.lastIndex)
+            return items.toMutableList().apply { add(to, removeAt(from)) }
         }
 
         /** Reads what Settings stored (names, comma separated); names it does not know are skipped. */

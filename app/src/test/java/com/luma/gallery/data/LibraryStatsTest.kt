@@ -120,7 +120,13 @@ class LibraryStatsTest {
     }
 
     @Test fun countriesCountMatchedCoordinatesOnly() {
-        assertEquals(listOf("AT" to 1, "DE" to 1), stats().countries.map { it.key to it.count })
+        assertEquals(listOf("AT" to 1, "DE" to 1), stats().countries!!.map { it.key to it.count })
+    }
+
+    @Test fun theQuickFirstLookLeavesOnlyTheCountriesUncounted() {
+        val quick = libraryStats(library, countryOf = null, zone = zone)
+        assertEquals(null, quick.countries)
+        assertEquals(stats().copy(countries = null), quick)
     }
 
     @Test fun rangesCoverEveryValueOnce() {

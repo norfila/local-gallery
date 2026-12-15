@@ -1,6 +1,16 @@
 package com.luma.gallery.ui
 
 import android.text.format.Formatter
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +107,28 @@ private const val SHORT_LIST = 5
  * Numbers about the photos on screen: the library, or what the search and filters leave of it. Tapping a line opens
  * the library with the matching filter ([onFilter]); a country opens on the Countries page ([onCountry]).
  */
+/** How long the page waits on its first look for the countries before it shows everything else without them. */
+private const val StatisticsQuickLookMillis = 150L
+
+/** The last statistics counted, with what they were counted from, kept while the app runs. Used on the main thread. */
+private object LastStatistics {
+    private var photos: List<Photo>? = null
+    private var located = false
+    var stats: LibraryStats? = null
+        private set
+
+    fun isFor(photos: List<Photo>, located: Boolean): Boolean {
+        val counted = this.photos ?: return false
+        return this.located == located && (counted === photos || counted == photos)
+    }
+
+    fun keep(photos: List<Photo>, located: Boolean, stats: LibraryStats) {
+        this.photos = photos
+        this.located = located
+        this.stats = stats
+    }
+}
+
 @Composable
 fun StatisticsScreen(
     photos: List<Photo>,
@@ -116,11 +148,25 @@ fun StatisticsScreen(
     StatisticsSectionsSheet(choosing, sections, onSectionShown, onDismiss = { choosing = false })
     val context = LocalContext.current.applicationContext
     val resolver = remember(context) { CountryResolver(context) }
-    val stats by produceState<LibraryStats?>(null, photos, hasLocationPermission) {
+    // Opened again, the page shows the last counts at once and counts again only when the photos changed.
+    val stats by produceState(LastStatistics.stats, photos, hasLocationPermission) {
+        if (LastStatistics.isFor(photos, hasLocationPermission)) {
+            value = LastStatistics.stats
+            return@produceState
+        }
         // Details arrive in batches while the library is read; wait for a pause instead of counting each one.
         if (value != null) delay(400)
-        value = withContext(Dispatchers.Default) {
-            libraryStats(photos, { latitude, longitude -> if (hasLocationPermission) resolver.resolve(latitude, longitude)?.code else null })
+        coroutineScope {
+            val counting = async(Dispatchers.Default) {
+                libraryStats(photos, { latitude, longitude -> if (hasLocationPermission) resolver.resolve(latitude, longitude)?.code else null })
+            }
+            // Shown for the first time, the page does not wait for the countries, which take longest after a fresh
+            // start: if they are not counted in a blink, everything else shows first and they follow.
+            if (value == null && withTimeoutOrNull(StatisticsQuickLookMillis) { counting.await() } == null)
+                value = withContext(Dispatchers.Default) { libraryStats(photos, countryOf = null) }
+            val counted = counting.await()
+            LastStatistics.keep(photos, hasLocationPermission, counted)
+            value = counted
         }
     }
     val locale = LocalConfiguration.current.locales[0]
@@ -350,14 +396,44 @@ private fun Places(
     EntryLines(listOf(stats.withLocation), "gps", number, onFilter = onFilter, most = scanned) { stringResource(R.string.quick_with_gps) }
     SettingsRowDivider()
     EntryLines(listOf(stats.withoutLocation), "no-gps", number, onFilter = onFilter, most = scanned) { stringResource(R.string.filter_without_gps) }
-    if (stats.countries.isNotEmpty()) {
+    val countries = stats.countries
+    if (countries == null && stats.withLocation.count > 0) {
         SettingsRowDivider()
-        Text("${stringResource(R.string.nav_countries)} · ${number(stats.countries.size)}",
+        Text(stringResource(R.string.nav_countries), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CountingLines()
+    }
+    if (!countries.isNullOrEmpty()) {
+        SettingsRowDivider()
+        Text("${stringResource(R.string.nav_countries)} · ${number(countries.size)}",
             Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        EntryLines(stats.countries, "country", number, onEntry = { onCountry(it.key) }, clickLabel = stringResource(R.string.stats_open_country)) { entry ->
+        EntryLines(countries, "country", number, onEntry = { onCountry(it.key) }, clickLabel = stringResource(R.string.stats_open_country)) { entry ->
             runCatching { Locale.Builder().setRegion(entry.key).build().getDisplayCountry(locale) }.getOrNull()
                 ?.takeIf { it.isNotBlank() && it != entry.key } ?: entry.key
+        }
+    }
+}
+
+/**
+ * Three soft, slowly pulsing lines where the countries will be, shaped like the lines that follow, while they are
+ * counted. Screen readers hear that they are being counted.
+ */
+@Composable
+private fun CountingLines() {
+    val label = stringResource(R.string.stats_counting_countries)
+    val pulse = if (LocalAnimations.current) rememberInfiniteTransition(label = "counting countries").animateFloat(0.45f, 1f,
+        infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "counting pulse").value else 0.7f
+    val shade = MaterialTheme.colorScheme.outlineVariant
+    Column(Modifier.fillMaxWidth().testTag("statistics-countries-counting").clearAndSetSemantics { contentDescription = label }
+        .graphicsLayer { alpha = pulse }) {
+        listOf(0.42f, 0.3f, 0.36f).forEachIndexed { index, width ->
+            if (index > 0) SettingsRowDivider()
+            Column(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Box(Modifier.fillMaxWidth(width).height(14.dp).clip(CircleShape).background(shade))
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(shade))
+            }
         }
     }
 }

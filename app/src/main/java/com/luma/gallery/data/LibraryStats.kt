@@ -43,7 +43,8 @@ data class LibraryStats(
     val withLocation: StatEntry,
     val withoutLocation: StatEntry,
     val favorites: StatEntry,
-    val countries: List<StatEntry>,
+    /** Null while they are still being counted: looking up countries takes longer than everything else. */
+    val countries: List<StatEntry>?,
     val cameras: List<StatEntry>,
     val lenses: List<StatEntry>,
     val ratings: List<StatEntry>,
@@ -61,9 +62,9 @@ internal val MEGAPIXEL_STEPS = listOf(2.0, 8.0, 16.0, 32.0)
 
 /**
  * [countryOf] turns a photo's coordinates into a country code, or null where they match none; it is only called
- * for photos with GPS. [zone] decides which calendar year and month a photo belongs to, as the date filter does.
+ * for photos with GPS. Without it the countries are left uncounted (null), for a quick first look. [zone] decides which calendar year and month a photo belongs to, as the date filter does.
  */
-fun libraryStats(photos: List<Photo>, countryOf: (Double, Double) -> String?, zone: ZoneId = ZoneId.systemDefault()): LibraryStats {
+fun libraryStats(photos: List<Photo>, countryOf: ((Double, Double) -> String?)?, zone: ZoneId = ZoneId.systemDefault()): LibraryStats {
     val scanned = photos.filter { it.metadataLoaded }
     val dated = photos.filter { it.dateTaken > 0 }
     val located = scanned.filter { it.hasLocation }
@@ -91,7 +92,7 @@ fun libraryStats(photos: List<Photo>, countryOf: (Double, Double) -> String?, zo
         withoutLocation = StatEntry("no-gps", "", scanned.size - located.size, filter = PhotoQuery(hasLocation = false)),
         // Hearts are read with the library itself, so they count before any details are read.
         favorites = StatEntry("favorites", "", photos.count { it.favorite }, filter = PhotoQuery(favorite = true)),
-        countries = located.mapNotNull { photo -> countryOf(photo.latitude!!, photo.longitude!!) }
+        countries = if (countryOf == null) null else located.mapNotNull { photo -> countryOf(photo.latitude!!, photo.longitude!!) }
             .groupingBy { it }.eachCount().map { (code, count) -> StatEntry(code, code, count) }.sortedByCount(),
         // The camera filter ignores case and skips blank names, so the lines do the same.
         cameras = scanned.namedGroups({ it.camera }) { name -> PhotoQuery(camera = name) },

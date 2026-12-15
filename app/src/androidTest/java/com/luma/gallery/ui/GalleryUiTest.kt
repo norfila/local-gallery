@@ -473,6 +473,43 @@ class GalleryUiTest {
         compose.onNodeWithContentDescription("Back").performClick()
     }
 
+    @Test fun aSwipeWhileTheDrawerOpensClosesItAtOnceAndATapStillReachesItsItems() {
+        val menu = compose.onNodeWithContentDescription("Open navigation menu")
+        menu.performClick()
+        val countriesY = drawerItem("Countries").getBoundsInRoot().let { (it.top + it.bottom) / 2 }
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            /** Starts opening the drawer and returns where its right edge is, still short of where it ends. */
+            fun startOpening(): androidx.compose.ui.unit.Dp {
+                menu.performClick()
+                compose.mainClock.advanceTimeBy(64)
+                val bounds = compose.onNodeWithTag("navigation-drawer").getBoundsInRoot()
+                assertTrue("The drawer is still on its way in (left ${bounds.left})", bounds.left < (-8).dp)
+                return bounds.right
+            }
+            val edge = startOpening()
+            compose.onRoot().performTouchInput { click(Offset(edge.toPx() - 60.dp.toPx(), countriesY.toPx())) }
+            compose.mainClock.advanceTimeBy(1_000)
+            // The item took the tap: the drawer has closed behind the page it opened.
+            compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+            compose.onNodeWithTag("countries-screen").assertExists()
+            // A swipe that starts on the drawer, and one that starts on the page beside it.
+            for (onDrawer in listOf(true, false)) {
+                val edge = startOpening()
+                compose.onRoot().performTouchInput {
+                    val startX = if (onDrawer) edge.toPx() - 12.dp.toPx() else edge.toPx() + 80.dp.toPx()
+                    swipe(Offset(startX, height * .6f), Offset(startX - 48.dp.toPx(), height * .6f), durationMillis = 48)
+                }
+                compose.mainClock.advanceTimeBy(1_000)
+                compose.onNodeWithTag("navigation-drawer").assertIsNotDisplayed()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun swipeDrawerOpensCountriesAndCountryPhotosStayTogether() {
         compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Has GPS location").fetchSemanticsNodes().size >= 2 }
         compose.onNodeWithTag("gallery-shell").performTouchInput {
@@ -513,6 +550,56 @@ class GalleryUiTest {
         drawerItem("Library").performClick()
         searchQaPhotos()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("2 PHOTOS").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun anAlbumShowsAllPhotosVideosOrItsFoldersAndOpensAtAllAgain() {
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("gallery-qa-coast.jpg").performClick()
+        compose.onNodeWithContentDescription("Add selection to album").performClick()
+        compose.onNodeWithText("Create new album").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Album name")).performTextInput(albumName)
+        compose.onNodeWithText("Create & add").performClick()
+        compose.waitUntil(10_000) { LibraryStore(context).use { store -> store.albums().any { it.name == albumName && it.photoUris.size == 2 } } }
+        bottomNavigation("Albums").performClick()
+        compose.onNodeWithText(albumName).performClick()
+        // Its actions sit beside its name; no row of their own.
+        compose.onNodeWithTag("album-add-photos").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Album options").assertIsDisplayed()
+        compose.onNodeWithTag("album-view-choice").assert(hasText("All items"))
+        capture("album-header")
+        // Adding photos opens a page that slides up, as the bin and Settings do.
+        compose.onNodeWithTag("album-add-photos").performClick()
+        assertSlidesUp("photo-picker")
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("photo-picker").fetchSemanticsNodes().isEmpty() }
+
+        // Videos: the album has none, so the page offers all items again rather than adding photos.
+        compose.onNodeWithTag("album-view-choice").performClick()
+        compose.onNodeWithTag("album-view-videos").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Nothing in this album fits this view.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show all items").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-coast.jpg").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("album-view-choice").assert(hasText("All items"))
+
+        // Folders: the album's photos by folder; a folder shows its photos from the album, and Back returns to the folders.
+        compose.onNodeWithTag("album-view-choice").performClick()
+        compose.onNodeWithTag("album-view-folders").performClick()
+        val qaFolder = hasText("Gallery QA", substring = true) and hasAnyAncestor(hasTestTag("folder-grid"))
+        compose.waitUntil(10_000) { compose.onAllNodes(qaFolder).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("1 FOLDER").assertExists()
+        capture("album-folders")
+        compose.onNode(qaFolder).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("gallery-qa-coast.jpg").assertExists()
+        compose.onNodeWithTag("album-view-choice").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back to folders").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(qaFolder).fetchSemanticsNodes().isNotEmpty() }
+
+        // Closed and opened again, the album shows all its items.
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithText(albumName).performClick()
+        compose.onNodeWithTag("album-view-choice").assert(hasText("All items"))
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun albumThumbnailCanBeChosenAndResetAndBothChoicesPersist() {
@@ -569,6 +656,7 @@ class GalleryUiTest {
         capture("album-cover-picker")
         compose.onNodeWithText("Reset automatic cover").performClick()
         compose.waitUntil(10_000) { LibraryStore(context).use { it.albums().first { album -> album.name == albumName }.coverUri == null } }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("album-cover-picker").fetchSemanticsNodes().isEmpty() }
         compose.activityRule.scenario.recreate()
         compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Album options").fetchSemanticsNodes().isNotEmpty() }
         LibraryStore(context).use { assertNull(it.albums().first { album -> album.name == albumName }.coverUri) }
@@ -745,23 +833,32 @@ class GalleryUiTest {
         openSettings()
         compose.onNodeWithTag("settings-navigation").performScrollTo().assert(hasText("Library, Albums, Map")).performClick()
         compose.onNodeWithTag("settings-navigation-sheet").assertExists()
-        // Library is always there; Favorites joins the bar, and the labels go.
-        compose.onNodeWithTag("navigation-item-library").assertIsNotEnabled()
+        // Library is always there, though it can move; Favorites joins the bar at its end, and the labels go.
+        compose.onNodeWithTag("navigation-remove-library", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("navigation-handle-library", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("navigation-item-favorites").performScrollTo().performClick()
         compose.onNode(hasText("Favorites") and hasAnyAncestor(hasTestTag("navigation-preview")), useUnmergedTree = true).assertExists()
+        compose.runOnIdle { assertEquals(listOf(NavigationItem.LIBRARY, NavigationItem.ALBUMS, NavigationItem.MAP, NavigationItem.FAVORITES),
+            AppPreferences(context).navigationItems()) }
         compose.onNodeWithTag("navigation-labels").performScrollTo().performClick()
         compose.onNodeWithTag("navigation-size").performScrollTo().performClick()
         compose.onNodeWithText("Small").performClick()
         // Five pages fill the bar: the last one waits until another goes.
         compose.onNodeWithTag("navigation-item-countries").performScrollTo().performClick()
         compose.onNodeWithTag("navigation-item-statistics").performScrollTo().assertIsNotEnabled().assert(hasText("Up to 5 pages fit in the bar"))
-        compose.onNodeWithTag("navigation-item-countries").performClick()
-        compose.onNodeWithTag("navigation-item-map").performScrollTo().performClick()
+        compose.onNodeWithTag("navigation-remove-countries", useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithTag("navigation-remove-map", useUnmergedTree = true).performScrollTo().performClick()
+        // Dragged by its handle, Favorites moves up past Albums and Library to the front.
+        compose.onNodeWithTag("navigation-handle-favorites", useUnmergedTree = true).performScrollTo().performTouchInput {
+            swipe(center, center - Offset(0f, 200.dp.toPx()), durationMillis = 600)
+        }
+        compose.runOnIdle { assertEquals(listOf(NavigationItem.FAVORITES, NavigationItem.LIBRARY, NavigationItem.ALBUMS),
+            AppPreferences(context).navigationItems()) }
         capture("settings-navigation-sheet")
         compose.onNodeWithContentDescription("Close Navigation bar").performClick()
         // Back waits for a window with focus; while the sheet's own window is still closing, it can wait in vain.
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings-navigation-sheet").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithTag("settings-navigation").assert(hasText("Library, Albums, Favorites"))
+        compose.onNodeWithTag("settings-navigation").assert(hasText("Favorites, Library, Albums"))
         leaveSettings()
 
         // The bar is lower without labels, and its pages are named for screen readers.
@@ -774,7 +871,12 @@ class GalleryUiTest {
         capture("navigation-favorites")
         compose.onNode(hasContentDescription("Library") and hasAnyAncestor(hasTestTag("floating-navigation"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("All items").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(listOf(NavigationItem.LIBRARY, NavigationItem.ALBUMS, NavigationItem.FAVORITES), AppPreferences(context).navigationItems())
+        assertEquals(listOf(NavigationItem.FAVORITES, NavigationItem.LIBRARY, NavigationItem.ALBUMS), AppPreferences(context).navigationItems())
+        // Second in the bar, Library still opens its views with another tap.
+        compose.onNode(hasContentDescription("Library") and hasAnyAncestor(hasTestTag("floating-navigation"))).performClick()
+        compose.onNodeWithTag("library-shortcut-strip").assertExists()
+        capture("navigation-library-second")
+        compose.onNode(hasContentDescription("Library") and hasAnyAncestor(hasTestTag("floating-navigation"))).performClick()
 
         // Map left the bar but still opens from the side menu; it is a page of its own, so nothing in the bar is chosen.
         val barItem = hasAnyAncestor(hasTestTag("floating-navigation"))
@@ -877,6 +979,14 @@ class GalleryUiTest {
         capture("album-settings")
         compose.onNodeWithText("Choose album thumbnail").performClick()
         compose.onNodeWithText("Album thumbnail").assertExists()
+        assertSlidesUp("album-cover-picker")
+    }
+
+    /** The page with [tag] is a window that slides up and down, as the bin and Settings do. */
+    private fun assertSlidesUp(tag: String) {
+        val root = compose.onNodeWithTag(tag).fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest
+        val window = (root.view.parent as androidx.compose.ui.window.DialogWindowProvider).window
+        compose.runOnIdle { assertEquals("$tag slides up", com.luma.gallery.R.style.PageSlideAnimation, window.attributes.windowAnimations) }
     }
 
     private fun capture(name: String) {

@@ -15,6 +15,14 @@ import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -127,7 +135,15 @@ internal fun CompactLibraryContext(
     onLayout: () -> Unit,
     showSort: Boolean = true,
     onManageHidden: (() -> Unit)? = null,
+    /** When set, [view] opens a menu of the views (All, Photos, Videos, Folders), [currentView] chosen. */
+    onViewSelect: ((LibraryShortcut) -> Unit)? = null,
+    currentView: LibraryShortcut = LibraryShortcut.ALL,
 ) {
+    val viewLabel: @Composable (Modifier) -> Unit = { modifier ->
+        if (view != null) {
+            if (onViewSelect != null) ContextViewChoice(view, currentView, onViewSelect, modifier) else ContextViewLabel(view, modifier)
+        }
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("library-context-row"),
         verticalAlignment = Alignment.CenterVertically,
@@ -135,11 +151,11 @@ internal fun CompactLibraryContext(
     ) {
         if (LocalDensity.current.fontScale > 1.3f) {
             Column(Modifier.weight(1f)) {
-                if (view != null) ContextViewLabel(view)
+                viewLabel(Modifier)
                 ContextCountLabel(count)
             }
         } else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (view != null) ContextViewLabel(view, Modifier.widthIn(max = 100.dp))
+            viewLabel(Modifier.widthIn(max = if (onViewSelect != null) 140.dp else 100.dp))
             ContextCountLabel(count, Modifier.weight(1f))
         }
         if (showSort) PhotoSortControl(order, onOrderChange, compact = true)
@@ -157,6 +173,27 @@ internal fun CompactLibraryContext(
 private fun ContextViewLabel(view: String, modifier: Modifier = Modifier) {
     Text(view, modifier.testTag("library-current-view"), style = MaterialTheme.typography.labelLarge,
         fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** The view's name with a small arrow; a tap opens the views to choose from, in the app's own menu. */
+@Composable
+private fun ContextViewChoice(view: String, current: LibraryShortcut, onSelect: (LibraryShortcut) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val choose = stringResource(R.string.album_view_choose)
+    Box(modifier) {
+        Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = choose, role = Role.Button) { open = true }.padding(horizontal = 4.dp)
+            .testTag("album-view-choice"), verticalAlignment = Alignment.CenterVertically) {
+            ContextViewLabel(view, Modifier.weight(1f, fill = false))
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GalleryMenu(open, onDismissRequest = { open = false }) {
+            LibraryShortcut.entries.forEach { option ->
+                GalleryMenuChoice(stringResource(option.labelRes), option == current, onClick = { open = false; onSelect(option) },
+                    modifier = Modifier.testTag("album-view-${option.name.lowercase()}"), icon = option.icon)
+            }
+        }
+    }
 }
 
 @Composable

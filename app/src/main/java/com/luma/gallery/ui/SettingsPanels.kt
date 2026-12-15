@@ -208,7 +208,6 @@ internal fun AlbumOptionsSheet(album: Album?, onDismiss: () -> Unit, onRename: (
     GallerySheet(album, onDismiss) { album ->
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.album_settings_title), style = MaterialTheme.typography.titleLarge)
-            Text(album.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             SettingsAction(stringResource(R.string.album_rename), null, Icons.Outlined.Edit, onClick = { onRename(album) })
             SettingsAction(stringResource(R.string.album_choose_thumbnail), null, Icons.Outlined.Image, onClick = { onCover(album) })

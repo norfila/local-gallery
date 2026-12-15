@@ -8,6 +8,14 @@ import com.luma.gallery.data.PhotoFavorites
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -520,7 +528,116 @@ private fun SettingsInfoSheet(
 }
 
 /**
- * The floating bar at the bottom: which pages it holds (Library always first, up to five), labels under the icons
+ * The pages in the bar, in its order: each but Library can be dragged by its handle to another place, or taken out.
+ * Below them the pages that are not in the bar, to add at its end. TalkBack moves a page with the actions "Move up"
+ * and "Move down" instead of dragging.
+ */
+@Composable
+private fun NavigationPagesSettings(model: GalleryViewModel) {
+    val bar = model.navigationItems
+    val others = bar.size - 1
+    val full = bar.size >= NavigationItem.MAX
+    // The page being dragged and how far it is from its place in the list, which changes as it passes others.
+    var dragged by remember { mutableStateOf<NavigationItem?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val heights = remember { mutableStateMapOf<NavigationItem, Int>() }
+    val currentBar by rememberUpdatedState(bar)
+    val moveUp = stringResource(R.string.navigation_move_up)
+    val moveDown = stringResource(R.string.navigation_move_down)
+    SettingsSection(stringResource(R.string.navigation_in_bar)) {
+        bar.forEachIndexed { index, item ->
+            key(item) {
+                if (index > 0) SettingsRowDivider()
+                val isDragged = dragged == item
+                val label = stringResource(item.labelRes)
+                Row(
+                    Modifier.fillMaxWidth().onSizeChanged { heights[item] = it.height }
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .graphicsLayer { translationY = if (isDragged) dragOffset else 0f }
+                        .then(if (isDragged) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(18.dp)) else Modifier)
+                        .heightIn(min = 56.dp).padding(start = 4.dp, end = 4.dp)
+                        .testTag("navigation-item-${item.name.lowercase()}")
+                        .semantics(mergeDescendants = true) {
+                            customActions = listOfNotNull(
+                                if (index > 0) CustomAccessibilityAction(moveUp) { model.moveNavigationItem(item, -1); true } else null,
+                                if (index < bar.lastIndex) CustomAccessibilityAction(moveDown) { model.moveNavigationItem(item, 1); true } else null,
+                            )
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The handle: a drag from it moves the page; the rest of the row scrolls the sheet as usual.
+                    Box(Modifier.size(48.dp).testTag("navigation-handle-${item.name.lowercase()}")
+                        .pointerInput(item) {
+                            detectVerticalDragGestures(
+                                onDragStart = { dragged = item; dragOffset = 0f },
+                                onDragEnd = { dragged = null; dragOffset = 0f },
+                                onDragCancel = { dragged = null; dragOffset = 0f },
+                            ) { change, delta ->
+                                change.consume()
+                                dragOffset += delta
+                                // Past half of the neighbour's height it swaps places with it, and the row keeps under the finger.
+                                val items = currentBar
+                                val at = items.indexOf(item)
+                                val next = items.getOrNull(at + 1)
+                                val previous = items.getOrNull(at - 1)
+                                if (next != null && dragOffset > (heights[next] ?: 0) / 2f) {
+                                    model.moveNavigationItem(item, 1); dragOffset -= heights[next] ?: 0
+                                } else if (previous != null && dragOffset < -(heights[previous] ?: 0) / 2f) {
+                                    model.moveNavigationItem(item, -1); dragOffset += heights[previous] ?: 0
+                                }
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.DragIndicator, null, Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(item.icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f).padding(start = 11.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                        val subtitle = when {
+                            item == NavigationItem.LIBRARY -> stringResource(R.string.navigation_library_fixed)
+                            others <= 1 -> stringResource(R.string.navigation_needs_one)
+                            else -> null
+                        }
+                        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    if (item != NavigationItem.LIBRARY) IconButton(onClick = { model.showNavigationItem(item, false) }, enabled = others > 1,
+                        modifier = Modifier.testTag("navigation-remove-${item.name.lowercase()}")) {
+                        Icon(Icons.Outlined.RemoveCircleOutline, stringResource(R.string.navigation_remove, label))
+                    }
+                }
+            }
+        }
+    }
+    val more = NavigationItem.entries.filterNot { it in bar }
+    if (more.isNotEmpty()) SettingsSection(stringResource(R.string.navigation_more_pages)) {
+        more.forEachIndexed { index, item ->
+            if (index > 0) SettingsRowDivider()
+            val label = stringResource(item.labelRes)
+            Row(
+                Modifier.fillMaxWidth().testTag("navigation-item-${item.name.lowercase()}")
+                    .clickable(enabled = !full, onClickLabel = stringResource(R.string.navigation_add, label), role = Role.Button) {
+                        model.showNavigationItem(item, true)
+                    }
+                    .heightIn(min = 56.dp).padding(start = 52.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(item.icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f).padding(start = 11.dp, top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    if (full) Text(pluralStringResource(R.plurals.navigation_full, NavigationItem.MAX, NavigationItem.MAX),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.AddCircleOutline, null, tint = if (full) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        else MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The floating bar at the bottom: which pages it holds (Library always, up to five, in any order), labels under the icons
  * and its size. The sheet shows the bar as it will look.
  */
 @Composable
@@ -537,22 +654,7 @@ private fun NavigationBarSettings(model: GalleryViewModel) {
         NavigationPill(model.navigationItems, previewIndex.coerceAtMost(model.navigationItems.lastIndex), { previewIndex = it },
             model.navigationLabels, model.navigationSize, Modifier.padding(end = 8.dp), libraryMenuAvailable = true, tag = "navigation-preview")
         Column(Modifier.padding(end = 8.dp)) {
-            SettingsSection(stringResource(R.string.navigation_pages)) {
-                val others = model.navigationItems.size - 1
-                NavigationItem.entries.forEachIndexed { index, item ->
-                    if (index > 0) SettingsRowDivider()
-                    val shown = item in model.navigationItems
-                    val subtitle = when {
-                        item == NavigationItem.LIBRARY -> stringResource(R.string.navigation_library_fixed)
-                        !shown && model.navigationItems.size >= NavigationItem.MAX -> pluralStringResource(R.plurals.navigation_full, NavigationItem.MAX, NavigationItem.MAX)
-                        shown && others <= 1 -> stringResource(R.string.navigation_needs_one)
-                        else -> null
-                    }
-                    SwitchRow(stringResource(item.labelRes), item.icon, shown, "navigation-item-${item.name.lowercase()}",
-                        { model.showNavigationItem(item, it) }, subtitle = subtitle,
-                        enabled = item != NavigationItem.LIBRARY && (if (shown) others > 1 else model.navigationItems.size < NavigationItem.MAX))
-                }
-            }
+            NavigationPagesSettings(model)
             SettingsSection(stringResource(R.string.settings_appearance)) {
                 SwitchRow(stringResource(R.string.navigation_labels), Icons.Outlined.TextFields, model.navigationLabels, "navigation-labels",
                     model::changeNavigationLabels, subtitle = stringResource(R.string.navigation_labels_subtitle))

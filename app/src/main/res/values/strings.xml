@@ -255,6 +255,7 @@
     <string name="nav_countries">Countries</string>
     <string name="nav_statistics">Statistics</string>
     <string name="stats_subtitle">Worked out on your phone from your photos and videos.</string>
+    <string name="stats_counting_countries">Counting countries…</string>
     <string name="stats_reading">Details read for %1$s of %2$s items. Cameras, ratings and places fill in as reading continues.</string>
     <string name="stats_section_overview">Overview</string>
     <string name="stats_storage">Storage used</string>
@@ -370,7 +371,9 @@
     </plurals>
     <string name="album_missing">This album no longer exists.</string>
     <string name="album_add_photos">Add photos</string>
-    <string name="album_folders_chip">Folders · %d</string>
+    <string name="album_view_empty_message">Nothing in this album fits this view.</string>
+    <string name="album_view_show_all">Show all items</string>
+    <string name="album_view_choose">Choose what this album shows</string>
     <string name="album_options">Album options</string>
     <string name="album_linked_photos_stay">Photos from linked folders stay in this album. Remove their folder links to exclude them.</string>
     <string name="album_remove_links">Remove direct photo links from album</string>
@@ -384,7 +387,6 @@
     <string name="album_delete_title">Delete %s?</string>
     <string name="album_delete_message">This removes the album and its links. Your photos and folders stay in their original locations.</string>
     <string name="album_keep">Keep album</string>
-    <string name="album_virtual">Virtual album</string>
     <string name="album_summary">%1$s · %2$s</string>
     <string name="album_name">Album name</string>
     <string name="album_name_explanation">An album gathers references to your photos. Originals stay in place.</string>
@@ -446,8 +448,13 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_start_page">Start page</string>
     <string name="settings_navigation">Navigation bar</string>
-    <string name="navigation_sheet_intro">The bar at the bottom of the library. Library is always in it: a second tap there opens photos, videos and folders.</string>
-    <string name="navigation_pages">Pages</string>
+    <string name="navigation_sheet_intro">The bar at the bottom of the library. Library is always in it: a second tap there opens photos, videos and folders. Drag a page by its handle to change the order.</string>
+    <string name="navigation_in_bar">In the bar</string>
+    <string name="navigation_more_pages">More pages</string>
+    <string name="navigation_move_up">Move up</string>
+    <string name="navigation_move_down">Move down</string>
+    <string name="navigation_add">Add %s</string>
+    <string name="navigation_remove">Remove %s</string>
     <string name="navigation_library_fixed">Always in the bar</string>
     <plurals name="navigation_full">
         <item quantity="one">Up to %d page fits in the bar</item>
@@ -461,7 +468,7 @@
     <string name="navigation_size_medium">Medium</string>
     <string name="navigation_size_large">Large</string>
     <string name="settings_rotate_viewer_only">Rotate only when viewing photos</string>
-    <string name="settings_rotate_viewer_only_subtitle">The library stays upright; photos and the editor turn with the phone.</string>
+    <string name="settings_rotate_viewer_only_subtitle">The library stays upright; photos, the editor and the full-screen map turn with the phone.</string>
     <string name="settings_folders_per_row">Folders per row</string>
     <string name="settings_scan">Scan library</string>
     <string name="settings_scan_subtitle">Photos, videos and metadata</string>
@@ -552,9 +559,9 @@
     <string name="hidden_picker_unavailable">The Android folder picker is unavailable.</string>
 
     <!-- Map privacy -->
-    <string name="map_privacy_title">Photo locations and the map</string>
+    <string name="map_privacy_title">Your places and the map</string>
     <string name="map_privacy_body">Photo coordinates never leave your phone, and countries are recognized offline. To draw the map, Gallery downloads map tiles from OpenFreeMap (Simple) or EOX (Satellite). Like any map service, those servers can see which areas are loaded, which can hint at where your photos were taken.</string>
-    <string name="map_privacy_show">About photo locations</string>
+    <string name="map_privacy_show">Map &amp; privacy</string>
     <string name="map_consent_title">Load the online map?</string>
     <string name="map_consent_body">Photo coordinates stay on your phone. To draw the map, Gallery downloads map images from OpenFreeMap (Simple) or EOX (Satellite). These servers see your IP address and which areas are loaded, which can hint at where your photos were taken.</string>
     <string name="map_consent_off_title">The online map is off</string>
@@ -614,12 +621,15 @@
     <string name="map_no_locations_title">No locations in this view</string>
     <string name="map_no_photos_message">Choose photos or adjust your filters to explore their locations.</string>
     <string name="map_no_gps_message">These photos have no GPS metadata available. Photos with saved coordinates will appear here.</string>
-    <string name="map_fit">Fit all photo locations</string>
     <string name="map_loading">Loading…</string>
-    <plurals name="map_photo_count">
-        <item quantity="one">%d photo on the map</item>
-        <item quantity="other">%d photos on the map</item>
+    <plurals name="map_fit_all">
+        <item quantity="one">Show %d photo on the map</item>
+        <item quantity="other">Show all %d photos on the map</item>
     </plurals>
+    <string name="map_kind">Map type</string>
+    <string name="map_kind_close">Close map type</string>
+    <string name="map_credits">Map credits</string>
+    <string name="map_credits_hide">Hide map credits</string>
     <string name="map_place_title">A place to remember</string>
     <plurals name="map_place_count">
         <item quantity="one">%d photo around this location</item>

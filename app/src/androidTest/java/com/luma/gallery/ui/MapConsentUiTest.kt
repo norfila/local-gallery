@@ -66,6 +66,8 @@ class MapConsentUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("photo-map").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("map-consent").assertDoesNotExist()
         assertEquals(true, AppPreferences(context).onlineMap())
+        if (compose.onAllNodesWithTag("map-credits-close").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithTag("map-credits-close").performClick()
+        compose.onNodeWithTag("map-credits-button").performClick()
         compose.onNodeWithTag("map-privacy-info").performClick()
         compose.onNodeWithText("Turn off online map").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("map-consent").fetchSemanticsNodes().isNotEmpty() }

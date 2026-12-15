@@ -1,5 +1,20 @@
 package com.luma.gallery.ui
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.animation.core.AnimationSpec
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.lerp
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -40,17 +55,18 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -174,7 +190,16 @@ private const val ManyBubbles = 1_000
 private val MapButtonInset = 14.dp
 private val MapButtonSize = 44.dp
 
-/** The compass below the full-screen button, a little narrower than it. */
+/** Between the map's buttons. */
+private val MapButtonGap = 10.dp
+private val MapKindCardWidth = 236.dp
+// How long a map type chosen in the card shows as chosen before the card closes.
+private const val MapKindShowChosenMillis = 250
+
+/** How long the credits show in the map's corner before they fold into their button. */
+private const val MapCreditsShownMillis = 5_000L
+
+/** The compass below the map's buttons at the top, a little narrower than they are. */
 private val MapCompassSize = 36.dp
 
 /**
@@ -198,10 +223,12 @@ fun PhotoMapScreen(
     modifier: Modifier = Modifier,
     onPhotoGroupClick: ((Photo, List<Photo>) -> Unit)? = null,
     viewerPhotoUri: String? = null,
+    onMaximizedChange: (Boolean) -> Unit = {},
 ) {
     if (onlineMap == true) OnlineMap(photos, hasLocationPermission, onRequestLocationPermission,
         onPhotoClick = { photo, place -> onPhotoGroupClick?.invoke(photo, place) ?: onPhotoClick(photo) },
-        viewerPhotoUri = viewerPhotoUri, onTurnOff = { onOnlineMapChange(false) }, modifier = modifier)
+        viewerPhotoUri = viewerPhotoUri, onTurnOff = { onOnlineMapChange(false) }, modifier = modifier,
+        onMaximizedChange = onMaximizedChange)
     else MapConsent(asked = onlineMap == false, onAllow = { onOnlineMapChange(true) }, onDecline = { onOnlineMapChange(false) },
         modifier = modifier)
 }
@@ -216,6 +243,7 @@ private fun OnlineMap(
     viewerPhotoUri: String?,
     onTurnOff: () -> Unit,
     modifier: Modifier = Modifier,
+    onMaximizedChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -268,6 +296,15 @@ private fun OnlineMap(
     var retry by remember { mutableIntStateOf(0) }
     var hasFramedPhotos by remember { mutableStateOf(false) }
     var maximized by remember { mutableStateOf(false) }
+    // The app is told, so the full-screen map can turn with the phone as an open photo does.
+    val maximizedChange by rememberUpdatedState(onMaximizedChange)
+    LaunchedEffect(maximized) { maximizedChange(maximized) }
+    DisposableEffect(Unit) { onDispose { maximizedChange(false) } }
+    // See the credits' LaunchedEffect further down: whether they show, and whether they fold away by themselves.
+    var creditsOpen by remember { mutableStateOf(true) }
+    var creditsFold by remember { mutableStateOf(true) }
+    // The map type button, grown into its card of map types.
+    var mapMenuOpen by remember { mutableStateOf(false) }
     // The map draws itself afresh when it moves between the card and the full screen, and is empty until it has. A
     // picture of it, taken as the move begins, stands in: under the map in the place it leaves and in the one it comes
     // to ([still], until the map has drawn itself there), and in the card on the page behind while the map is maximized
@@ -396,7 +433,7 @@ private fun OnlineMap(
             if (!destroyed) {
                 readyMap.uiSettings.apply {
                     isLogoEnabled = false
-                    isAttributionEnabled = false // Clickable attribution is below the map controls.
+                    isAttributionEnabled = false // The app shows the credits itself, see MapCredits.
                     // MapLibre's compass is 48 dp, wider than the full-screen button above it.
                     compassImage?.let { image ->
                         val size = (MapCompassSize.value * density).roundToInt()
@@ -453,6 +490,8 @@ private fun OnlineMap(
                 mapView.setOnTouchListener { _, event ->
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
+                            creditsOpen = false
+                            mapMenuOpen = false
                             tapStart = PointF(event.x, event.y)
                             tapStartTime = event.eventTime
                             tapAnswered = false
@@ -587,14 +626,25 @@ private fun OnlineMap(
     val insetTop = if (maximized) safeDrawing.getTop(composeDensity) else 0
     val insetLeft = if (maximized) safeDrawing.getLeft(composeDensity, layoutDirection) else 0
     val insetRight = if (maximized) safeDrawing.getRight(composeDensity, layoutDirection) else 0
-    // The compass (shown once the map is turned) sits below the full-screen button, centred on it.
+    // The compass (shown once the map is turned) sits below the buttons at the top, centred on them.
     LaunchedEffect(map, insetTop, insetLeft, insetRight) {
         val side = ((MapButtonInset + (MapButtonSize - MapCompassSize) / 2).value * density).roundToInt()
-        val top = ((MapButtonInset + MapButtonSize + 8.dp).value * density).roundToInt()
+        val top = ((MapButtonInset + MapButtonSize * 2 + MapButtonGap + 10.dp).value * density).roundToInt()
         map?.uiSettings?.setCompassMargins(insetLeft + side, insetTop + top, insetRight + side, 0)
     }
     // The question before loading already explained the map; the shield button reopens it and turns the map off.
     var privacyNoteVisible by remember { mutableStateOf(false) }
+    // The map's credits show in its corner when it has loaded, or loaded another kind, and fold into an (i) button after
+    // five seconds or once the map is touched, as OpenStreetMap's attribution guidelines allow. Opened again from that
+    // button, they stay until closed or the map is touched.
+    LaunchedEffect(selectedMapStyle) { creditsOpen = true; creditsFold = true }
+    LaunchedEffect(creditsOpen, creditsFold, loading) {
+        if (creditsOpen && creditsFold && !loading) {
+            delay(MapCreditsShownMillis)
+            creditsOpen = false
+        }
+    }
+    val loadingLabel = stringResource(R.string.map_loading)
     val mapDescription = stringResource(R.string.map_description)
     val mapState = stringResource(when {
         error != null -> R.string.map_unavailable
@@ -617,23 +667,33 @@ private fun OnlineMap(
                 mapView
             }, modifier = Modifier.fillMaxSize())
     
-            FilledTonalIconButton(
-                onClick = { showMaximized(!full) },
-                modifier = Modifier.align(Alignment.TopEnd).then(edgeInsets)
-                    .padding(MapButtonInset).size(MapButtonSize).testTag("map-maximize"),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(
-                    if (full) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                    stringResource(if (full) R.string.map_restore else R.string.map_maximize),
-                )
+            // The map's own buttons float on it, as on other maps: full screen and the map's kind at the top, showing all
+            // photos at the bottom. Nothing takes a strip of the map for itself.
+            Column(Modifier.align(Alignment.TopEnd).then(edgeInsets).padding(MapButtonInset),
+                verticalArrangement = Arrangement.spacedBy(MapButtonGap), horizontalAlignment = Alignment.End) {
+                MapButton(if (full) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                    stringResource(if (full) R.string.map_restore else R.string.map_maximize), "map-maximize") { showMaximized(!full) }
+                // Only one of the two maps (card or full screen) is live and opens the choice.
+                MapKindChoice(open = live && mapMenuOpen, onOpenChange = { if (live) mapMenuOpen = it }, selected = selectedMapStyle,
+                    onSelect = { option ->
+                        selectedMapStyle = option
+                        mapPreferences.edit().putString("basemap", option.name).apply()
+                    })
             }
-    
+            if (loading && error == null) Surface(Modifier.align(Alignment.TopStart).then(edgeInsets).padding(MapButtonInset)
+                .size(36.dp).semantics { contentDescription = loadingLabel }, shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f), shadowElevation = 2.dp) {
+                Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+            }
+
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .then(edgeInsets).padding(16.dp),
+                    .then(edgeInsets).padding(MapButtonInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+              // Notes keep a readable width on a wide screen instead of stretching across the whole map.
+              Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (privacyNoteVisible) {
                     MapMessageCard(
                         title = stringResource(R.string.map_privacy_title),
@@ -672,53 +732,19 @@ private fun OnlineMap(
                         message = stringResource(if (photos.isEmpty()) R.string.map_no_photos_message else R.string.map_no_gps_message),
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    shadowElevation = 3.dp,
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            GalleryMapStyle.entries.forEach { option ->
-                                FilterChip(
-                                    selected = selectedMapStyle == option,
-                                    onClick = {
-                                        selectedMapStyle = option
-                                        mapPreferences.edit().putString("basemap", option.name).apply()
-                                    },
-                                    label = { Text(stringResource(option.labelRes), style = MaterialTheme.typography.bodySmall) },
-                                    leadingIcon = {
-                                        Icon(if (option == GalleryMapStyle.SIMPLE) Icons.Outlined.Map else Icons.Outlined.SatelliteAlt,
-                                            null, Modifier.size(17.dp))
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("map-style-${option.name.lowercase()}"),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = { map?.let { fitPhotoLocations(it, locatedPhotos, density) } },
-                                enabled = map != null && locatedPhotos.isNotEmpty(),
-                                modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp),
-                            ) {
-                                Icon(Icons.Outlined.ZoomOutMap, stringResource(R.string.map_fit), Modifier.size(21.dp))
-                            }
-                            FilledTonalIconButton(
-                                onClick = { privacyNoteVisible = !privacyNoteVisible },
-                                modifier = Modifier.size(42.dp).testTag("map-privacy-info"), shape = RoundedCornerShape(13.dp),
-                            ) {
-                                Icon(Icons.Outlined.PrivacyTip, stringResource(R.string.map_privacy_show), Modifier.size(20.dp))
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(pluralStringResource(R.plurals.map_photo_count, locatedPhotos.size, locatedPhotos.size),
-                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (loading) {
-                                Text(stringResource(R.string.map_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(7.dp))
-                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            }
-                        }
-                        MapAttribution(selectedMapStyle)
+              }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) {
+                        // Opened from (i), the credits also lead to what the map means for photo locations.
+                        MapCredits(creditsOpen, selectedMapStyle, onOpen = { creditsOpen = true; creditsFold = false },
+                            onClose = { creditsOpen = false },
+                            onPrivacy = if (creditsFold) null else ({ creditsOpen = false; privacyNoteVisible = true }))
+                    }
+                    Spacer(Modifier.width(MapButtonGap))
+                    // How many photos the map holds is said here for TalkBack; on screen the bubbles show it.
+                    MapButton(Icons.Outlined.ZoomOutMap, pluralStringResource(R.plurals.map_fit_all, locatedPhotos.size, locatedPhotos.size),
+                        "map-fit", enabled = map != null && locatedPhotos.isNotEmpty()) {
+                        map?.let { fitPhotoLocations(it, locatedPhotos, density) }
                     }
                 }
             }
@@ -826,40 +852,173 @@ private fun MapMessageCard(
     }
 }
 
+/** One of the map's floating buttons: square with round corners, on a light layer so it reads on any map. */
 @Composable
-private fun MapAttribution(mapStyle: GalleryMapStyle) {
-    val uriHandler = LocalUriHandler.current
-    if (mapStyle == GalleryMapStyle.SATELLITE) {
-        Column {
-            Text(SATELLITE_CREDIT, fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { uriHandler.openUri("https://cloudless.eox.at/") }.padding(vertical = 2.dp))
-            Text(SATELLITE_DATA_CREDIT, fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("CC BY-NC-SA 4.0", fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { uriHandler.openUri(SATELLITE_LICENSE_URL) }.padding(vertical = 3.dp))
-                Text(stringResource(R.string.map_fonts_credit), fontSize = 9.sp, lineHeight = 12.sp, letterSpacing = 0.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { uriHandler.openUri("https://openfreemap.org/") }.padding(vertical = 3.dp))
+private fun MapButton(icon: ImageVector, description: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+        FilledTonalIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(MapButtonSize).testTag(tag),
+            shape = RoundedCornerShape(14.dp)) {
+            Icon(icon, description, Modifier.size(22.dp))
+        }
+    }
+}
+
+/**
+ * The map type button, which grows into a card of the map types when tapped: the card opens out of the button towards
+ * the map, the button's icon turns into a cross that closes it again, and the map types fade in once there is room.
+ * A chosen type shows as chosen for a moment before the card shrinks back. Back or a touch on the map closes it too.
+ */
+@Composable
+private fun MapKindChoice(open: Boolean, onOpenChange: (Boolean) -> Unit, selected: GalleryMapStyle, onSelect: (GalleryMapStyle) -> Unit) {
+    val animations = LocalAnimations.current
+    // Closed by a choice, the card waits a moment, still showing what was chosen, before it shrinks.
+    var closedByChoice by remember { mutableStateOf(false) }
+    LaunchedEffect(open) { if (open) closedByChoice = false }
+    val progress by animateFloatAsState(if (open) 1f else 0f, label = "map kind",
+        animationSpec = mapCardMotion(animations, open, closingDelay = if (closedByChoice) MapKindShowChosenMillis else 0))
+    BackHandler(enabled = open) { onOpenChange(false) }
+    val corner = lerp(14.dp, 24.dp, progress)
+    Surface(shape = RoundedCornerShape(corner), color = MaterialTheme.colorScheme.secondaryContainer, shadowElevation = 2.dp) {
+        // Laid out at its full size and shown as much as the growing card allows, held at its top end, where the button is.
+        Box(Modifier.layout { measurable, _ ->
+            val placeable = measurable.measure(Constraints())
+            val button = MapButtonSize.roundToPx()
+            val width = androidx.compose.ui.util.lerp(button, placeable.width, progress)
+            val height = androidx.compose.ui.util.lerp(button, placeable.height, progress)
+            layout(width, height) { placeable.place(width - placeable.width, 0) }
+        }) {
+            if (progress > 0f) Column(Modifier.width(MapKindCardWidth).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)
+                .graphicsLayer { alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f) }.testTag("map-kind-menu"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.map_kind), Modifier.heightIn(min = 20.dp).padding(end = MapButtonSize - 12.dp),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GalleryMapStyle.entries.forEach { option ->
+                        MapKindTile(option, option == selected, Modifier.weight(1f)) {
+                            onSelect(option)
+                            closedByChoice = true
+                            onOpenChange(false)
+                        }
+                    }
+                }
+            }
+            // The whole button lights up when touched, as the other map buttons do, not only a circle inside it.
+            // Rounded like the button, so the light stays a rounded square while the card shrinks around it.
+            Box(Modifier.align(Alignment.TopEnd).size(MapButtonSize).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { onOpenChange(!open) }
+                .testTag("map-kind"), contentAlignment = Alignment.Center) {
+                val tint = MaterialTheme.colorScheme.onSecondaryContainer
+                Icon(Icons.Outlined.Layers, if (open) null else stringResource(R.string.map_kind), Modifier.size(22.dp).graphicsLayer {
+                    alpha = (1f - progress * 2f).coerceIn(0f, 1f); rotationZ = progress * 90f
+                }, tint = tint)
+                Icon(Icons.Outlined.Close, if (open) stringResource(R.string.map_kind_close) else null, Modifier.size(20.dp).graphicsLayer {
+                    alpha = (progress * 2f - 1f).coerceIn(0f, 1f); rotationZ = (progress - 1f) * 90f
+                }, tint = tint)
             }
         }
-        return
     }
-    val sources = listOf(
+}
+
+/** One map type in the card: a small drawing of how that map looks, with its name below, marked while chosen. */
+@Composable
+private fun MapKindTile(option: GalleryMapStyle, chosen: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    Column(modifier.clip(RoundedCornerShape(12.dp)).selectable(chosen, role = Role.RadioButton, onClick = onClick)
+        .testTag("map-style-${option.name.lowercase()}"), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val shape = RoundedCornerShape(12.dp)
+        val picture = Modifier.fillMaxWidth().height(64.dp).then(if (chosen) Modifier.border(2.dp, primary, shape) else Modifier)
+            .padding(if (chosen) 4.dp else 0.dp).clip(RoundedCornerShape(if (chosen) 8.dp else 12.dp))
+        // A made-up aerial picture of fields, woods and a river (made for the app, not taken from the satellite map).
+        if (option == GalleryMapStyle.SATELLITE) Image(painterResource(R.drawable.map_preview_satellite), null, picture, contentScale = ContentScale.Crop)
+        else Canvas(picture) {
+            drawRect(Color(0xFFF3F1EA))
+            drawLine(Color(0xFFA9C3F2), Offset(0f, size.height * 0.8f), Offset(size.width, size.height * 0.55f), 5.dp.toPx())
+            drawLine(Color(0xFFF2CF77), Offset(0f, size.height * 0.25f), Offset(size.width, size.height * 0.4f), 3.dp.toPx())
+            drawLine(Color(0xFFF2CF77), Offset(size.width * 0.35f, 0f), Offset(size.width * 0.6f, size.height), 3.dp.toPx())
+        }
+        Text(stringResource(option.labelRes), style = MaterialTheme.typography.labelMedium,
+            color = if (chosen) primary else MaterialTheme.colorScheme.onSecondaryContainer,
+            fontWeight = if (chosen) FontWeight.SemiBold else null)
+    }
+}
+
+/** How the map's cards grow out of their button and shrink back into it: at once with Animations switched off. */
+private fun mapCardMotion(animations: Boolean, open: Boolean, closingDelay: Int = 0): AnimationSpec<Float> = when {
+    !animations -> snap()
+    open -> tween(320, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))
+    else -> tween(220, delayMillis = closingDelay, easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f))
+}
+
+/**
+ * Who the map and its data come from, each linked to its source or licence, in the map's corner on a light layer
+ * that keeps the small text readable on any map. Folded, they are an (i) in the corner; opened, they grow out of it
+ * while the (i) stays where it is. [onClose] folds them again, from their cross or the (i). With [onPrivacy] a line
+ * beside the (i) opens the note on photo locations and the map.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MapCredits(open: Boolean, mapStyle: GalleryMapStyle, onOpen: () -> Unit, onClose: () -> Unit, onPrivacy: (() -> Unit)? = null) {
+    val uriHandler = LocalUriHandler.current
+    val credits = if (mapStyle == GalleryMapStyle.SATELLITE) listOf(
+        SATELLITE_CREDIT to "https://cloudless.eox.at/",
+        SATELLITE_DATA_CREDIT to null,
+        "CC BY-NC-SA 4.0" to SATELLITE_LICENSE_URL,
+        stringResource(R.string.map_fonts_credit) to "https://openfreemap.org/",
+    ) else listOf(
         "OpenFreeMap" to "https://openfreemap.org/",
         "© OpenMapTiles" to "https://openmaptiles.org/",
         "© OpenStreetMap" to "https://www.openstreetmap.org/copyright",
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        sources.forEach { (label, url) ->
-            Text(label, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { uriHandler.openUri(url) }.padding(vertical = 4.dp))
+    val progress by animateFloatAsState(if (open) 1f else 0f, label = "map credits", animationSpec = mapCardMotion(LocalAnimations.current, open))
+    val showLabel = stringResource(R.string.map_credits)
+    val hideLabel = stringResource(R.string.map_credits_hide)
+    // Lined up with the middle of the show-all button beside it.
+    Surface(shape = RoundedCornerShape(lerp(MapCreditsButtonSize / 2, 12.dp, progress)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = MapCreditsAlpha), modifier = Modifier.padding(bottom = 6.dp)) {
+        // Laid out at its full size and shown as much as the growing card allows, held at its bottom start, where the (i) is.
+        Box(Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(Constraints(maxWidth = minOf(constraints.maxWidth, MapCreditsMaxWidth.roundToPx())))
+            val button = MapCreditsButtonSize.roundToPx()
+            val width = androidx.compose.ui.util.lerp(button, placeable.width, progress)
+            val height = androidx.compose.ui.util.lerp(button, placeable.height, progress)
+            layout(width, height) { placeable.place(0, height - placeable.height) }
+        }) {
+            if (progress > 0f) Row(Modifier.graphicsLayer { alpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f) }.testTag("map-credits"),
+                verticalAlignment = Alignment.Bottom) {
+                Spacer(Modifier.width(MapCreditsButtonSize))
+                Column(Modifier.weight(1f, fill = false)) {
+                    FlowRow(Modifier.padding(start = 2.dp, top = 6.5.dp, bottom = 6.5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        credits.forEach { (label, url) ->
+                            Text(label, fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 0.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = (if (url != null) Modifier.clickable { uriHandler.openUri(url) } else Modifier).padding(vertical = 3.dp))
+                        }
+                    }
+                    // As tall as the (i) beside it, so the words sit level with it; the (i) is the line's icon.
+                    if (onPrivacy != null) Row(Modifier.clickable(onClick = onPrivacy).height(MapCreditsButtonSize).padding(horizontal = 2.dp)
+                        .testTag("map-privacy-info"), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.map_privacy_show), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                IconButton(onClick = onClose, modifier = Modifier.align(Alignment.Top).size(32.dp).testTag("map-credits-close")) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.map_credits_hide), Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            // The (i) keeps its place in the corner and opens or closes the credits.
+            Box(Modifier.align(Alignment.BottomStart).size(MapCreditsButtonSize).clip(CircleShape)
+                .clickable(onClickLabel = if (open) hideLabel else showLabel, role = Role.Button, onClick = if (open) onClose else onOpen)
+                .testTag(if (open) "map-credits-info-close" else "map-credits-button")
+                .semantics { contentDescription = if (open) hideLabel else showLabel }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
+/** The credits' layer: light enough to show the map through, solid enough for their small text. */
+private const val MapCreditsAlpha = 0.86f
+private val MapCreditsButtonSize = 32.dp
+private val MapCreditsMaxWidth = 340.dp
 
 /** The bubbles as the map takes them: each a point with what its two layers draw it from. */
 private fun bubbleFeatures(bubbles: List<DrawnBubble>, set: PhotoBubbles): FeatureCollection = FeatureCollection.fromFeatures(

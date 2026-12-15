@@ -99,12 +99,13 @@ fun FloatingGalleryNavigation(
     onLibraryMenuDismiss: () -> Unit = {},
     /** Whether another tap on the selected Library tab opens its views; a small chevron after the label says so. */
     libraryMenuAvailable: Boolean = false,
-    /** The pages in the bar, Library first (Settings); [selectedIndex] counts in this list, -1 when the open page is not in it. */
+    /** The pages in the bar in the order chosen in Settings; [selectedIndex] counts in this list, -1 when the open page is not in it. */
     items: List<NavigationItem> = NavigationItem.defaults,
     showLabels: Boolean = true,
     size: NavigationSize = NavigationSize.MEDIUM,
 ) {
-    val showLibraryMenu = selectedIndex == 0 && libraryMenuExpanded
+    // The views open above the whole bar, wherever Library sits in it.
+    val showLibraryMenu = items.getOrNull(selectedIndex) == NavigationItem.LIBRARY && libraryMenuExpanded
     BackHandler(enabled = showLibraryMenu, onBack = onLibraryMenuDismiss)
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 400.dp).fillMaxWidth()) {

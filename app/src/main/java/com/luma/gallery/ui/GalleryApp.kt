@@ -2,6 +2,12 @@
 
 package com.luma.gallery.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -14,6 +20,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,7 +56,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -99,9 +111,11 @@ private data class PhotoListing(val source: List<Photo> = emptyList(), val base:
 /**
  * Whose photos a page lists, as a name that differs wherever the photos do: those of the album [albumId] when one is
  * open; on the library page ([library]) those of Hidden, Favorites or the chosen [shortcut], within [folder] when one
- * is open; everywhere else (map, countries, statistics, the list of albums) all that are not hidden.
+ * is open; everywhere else (map, countries, statistics, the list of albums) all that are not hidden. In an album
+ * [albumView] and [albumFolder] narrow it down as [shortcut] and [folder] do in the library.
  */
-internal fun photoListingScope(albumId: Long?, library: Boolean, shortcut: LibraryShortcut, folder: String?, hidden: Boolean, favorites: Boolean): String {
+internal fun photoListingScope(albumId: Long?, library: Boolean, shortcut: LibraryShortcut, folder: String?, hidden: Boolean, favorites: Boolean,
+                               albumView: LibraryShortcut = LibraryShortcut.ALL, albumFolder: String? = null): String {
     val page = when {
         hidden -> "hidden"
         favorites -> "favorites"
@@ -110,7 +124,13 @@ internal fun photoListingScope(albumId: Long?, library: Boolean, shortcut: Libra
         else -> "all"
     }
     return when {
-        albumId != null -> "album:$albumId"
+        // An album's Folders view lists all its photos, to sort them into folders, as All does.
+        albumId != null -> "album:$albumId/" + when {
+            albumFolder != null -> "folder/$albumFolder"
+            albumView == LibraryShortcut.PHOTOS -> "photos"
+            albumView == LibraryShortcut.VIDEOS -> "videos"
+            else -> "all"
+        }
         library && folder != null -> "$page/$folder"
         library -> page
         else -> "all"
@@ -153,6 +173,10 @@ fun GalleryApp(
     }) }
     var libraryMenuOpen by remember { mutableStateOf(false) }
     var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Inside an album: All, Photos, Videos or Folders, as in the library, and the folder opened from Folders. Each album
+    // opens at All again.
+    var albumView by rememberSaveable(selectedAlbumId) { mutableStateOf(LibraryShortcut.ALL) }
+    var albumFolderKey by rememberSaveable(selectedAlbumId) { mutableStateOf<String?>(null) }
     var query by rememberSaveable(stateSaver = PhotoQuerySaver) { mutableStateOf(PhotoQuery()) }
     var order by rememberSaveable { mutableStateOf(PhotoOrder.NEWEST) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -174,6 +198,7 @@ fun GalleryApp(
     // rebuilt from the page instead, since thousands of URIs could exceed Android's saved-state limit.
     var viewerUri by rememberSaveable { mutableStateOf<String?>(null) }
     var editingPhoto by remember { mutableStateOf<Photo?>(null) }
+    var mapMaximized by remember { mutableStateOf(false) }
     var movingPhotos by remember { mutableStateOf<List<Photo>>(emptyList()) }
     var moveNote by remember { mutableStateOf<MoveNote?>(null) }
     var editedPhoto by remember { mutableStateOf<Photo?>(null) }
@@ -246,9 +271,12 @@ fun GalleryApp(
     // rather than repeatedly doing whole-library work in the frame that draws the grid.
     val hiddenPage = hiddenView
     val favoritesPage = favoritesView
+    val inAlbumView = albumView
+    val inAlbumFolder = albumFolderKey.takeIf { inAlbumView == LibraryShortcut.FOLDERS }
     val listingScope = photoListingScope(album?.id.takeIf { destination == Destination.ALBUMS }, destination == Destination.LIBRARY, shortcut,
-        folderScope, hiddenPage, favoritesPage)
-    val listed by produceState(initialValue = PhotoListing(), library, destination, album, shortcut, folderScope, activeQuery, activeOrder, hiddenPage, favoritesPage) {
+        folderScope, hiddenPage, favoritesPage, inAlbumView, inAlbumFolder)
+    val listed by produceState(initialValue = PhotoListing(), library, destination, album, shortcut, folderScope, activeQuery, activeOrder, hiddenPage, favoritesPage,
+        inAlbumView, inAlbumFolder) {
         value = withContext(Dispatchers.Default) {
             // Hidden media appears only on the Hidden page, and in albums or favorites it was added to on purpose.
             val visible = library.filterNot { it.hidden }
@@ -258,7 +286,14 @@ fun GalleryApp(
                 LibraryShortcut.ALL, LibraryShortcut.FOLDERS -> visible
             }
             val scoped = when {
-                destination == Destination.ALBUMS && album != null -> album.photos(library)
+                destination == Destination.ALBUMS && album != null -> album.photos(library).let { photos ->
+                    when (inAlbumView) {
+                        LibraryShortcut.PHOTOS -> photos.filterNot { it.isVideo }
+                        LibraryShortcut.VIDEOS -> photos.filter { it.isVideo }
+                        LibraryShortcut.FOLDERS -> if (inAlbumFolder != null) photos.filter { it.folderKey == inAlbumFolder } else photos
+                        LibraryShortcut.ALL -> photos
+                    }
+                }
                 destination == Destination.LIBRARY && folderScope != null -> pageLibrary.filter { it.folderKey == folderScope }
                 destination == Destination.LIBRARY -> pageLibrary
                 else -> visible
@@ -286,9 +321,12 @@ fun GalleryApp(
     val listingPending = !model.libraryListed || (listing.source.isEmpty() && library.isNotEmpty())
     // The library itself, not one of the pages that share its search: Countries, Statistics and Hidden.
     val plainLibrary = tab == Destination.LIBRARY && !countryView && !statsView && !hiddenView && !favoritesView
-    val showingFolders = !countryView && !statsView && !favoritesView && tab == Destination.LIBRARY && (hiddenView || libraryShortcut == LibraryShortcut.FOLDERS) && selectedFolderKey == null
+    val showingAlbumFolders = tab == Destination.ALBUMS && album != null && albumView == LibraryShortcut.FOLDERS && albumFolderKey == null
+    val showingFolders = showingAlbumFolders || !countryView && !statsView && !favoritesView && tab == Destination.LIBRARY && (hiddenView || libraryShortcut == LibraryShortcut.FOLDERS) && selectedFolderKey == null
+    // A folder opened from an album's Folders view, shown with the album's photos in it.
+    val openAlbumFolder = albumFolderKey.takeIf { album != null && albumView == LibraryShortcut.FOLDERS }
     val needsHiddenSetup = hiddenView && !hasAllFilesAccess && model.hiddenMediaFolders.isEmpty()
-    // The floating bar holds the pages chosen in Settings, Library first. The open page is shown as chosen. Pages
+    // The floating bar holds the pages chosen in Settings, in their order. The open page is shown as chosen. Pages
     // that sit on the library (Favorites, Statistics, Countries) show Library when they are not in the bar, as
     // before; Albums and Map are pages of their own, so without them in the bar nothing is shown as chosen.
     val barItems = model.navigationItems
@@ -301,7 +339,8 @@ fun GalleryApp(
         else -> NavigationItem.LIBRARY
     }
     val barIndex = barItems.indexOf(currentBarItem).let { index ->
-        if (index >= 0 || currentBarItem == NavigationItem.ALBUMS || currentBarItem == NavigationItem.MAP) index else 0
+        if (index >= 0 || currentBarItem == NavigationItem.ALBUMS || currentBarItem == NavigationItem.MAP) index
+        else barItems.indexOf(NavigationItem.LIBRARY)
     }
     // Lists, the map and notes keep clear of the floating bar at its chosen height, or of the selection bar
     // (always the standard height) while it takes the bar's place.
@@ -309,7 +348,9 @@ fun GalleryApp(
         else navigationBarClearance(model.navigationSize, model.navigationLabels)
     fun showPhoto(photo: Photo) { libraryMenuOpen = false; focus.clearFocus(); keyboard?.hide(); viewerUris = filtered.map { it.uri }; viewerShownUri = null; viewerOpenings++; viewerUri = photo.uri }
     BackHandler(!drawer.isOpen && (selected.isNotEmpty() || album != null || selectedFolderKey != null)) {
-        if (selected.isNotEmpty()) selected = emptySet() else { selectedAlbumId = null; selectedFolderKey = null; query = PhotoQuery() }
+        if (selected.isNotEmpty()) selected = emptySet()
+        else if (openAlbumFolder != null) albumFolderKey = null
+        else { selectedAlbumId = null; selectedFolderKey = null; query = PhotoQuery() }
     }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     LaunchedEffect(drawer.isOpen) { if (drawer.isOpen) libraryMenuOpen = false }
@@ -338,11 +379,11 @@ fun GalleryApp(
             viewerUri = photo.uri
         }
     }
-    // "Rotate only when viewing photos" (phones): the library stays upright; an open photo or the editor
-    // follows the phone and Android's auto-rotate setting again. Tablets always turn freely.
+    // "Rotate only when viewing photos" (phones): the library stays upright; an open photo, the editor or the
+    // full-screen map follows the phone and Android's auto-rotate setting again. Tablets always turn freely.
     val activity = LocalActivity.current
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
-    val holdUpright = phone && model.rotateOnlyInViewer && viewerUri == null && editingPhoto == null
+    val holdUpright = phone && model.rotateOnlyInViewer && viewerUri == null && editingPhoto == null && !mapMaximized
     LaunchedEffect(activity, holdUpright) {
         activity?.requestedOrientation = if (holdUpright) ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
             else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -399,11 +440,16 @@ fun GalleryApp(
     // quick tap on an item did nothing. The drag is off until the drawer is open; such a tap then reaches the item.
     // (Meanwhile a tap on the page beside the drawer closes it; see the Box around the Scaffold.)
     val drawerOpening by remember { derivedStateOf { drawer.isAnimationRunning && drawer.targetValue == DrawerValue.Open } }
+    // Without that drag, a swipe to close it waited for the opening to end; such a swipe now closes it at once.
+    val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
+    val closingSign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) -1f else 1f
+    val drawerSheet = remember { DrawerSheetPlace() }
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = !drawerOpening && viewerUri == null && (drawer.isOpen || tab != Destination.PLACES),
         drawerContent = {
             ModalDrawerSheet(Modifier.widthIn(max = 320.dp).testTag("navigation-drawer")
+                .then(if (drawerOpening) Modifier.swipeClosedWhileOpening(closingSign, page = false, sheet = drawerSheet, onClose = closeDrawer) else Modifier)
                 .then(if (drawer.isClosed) Modifier.clearAndSetSemantics {} else Modifier)) {
               Column(Modifier.verticalScroll(rememberScrollState())) {
                 Spacer(Modifier.height(20.dp))
@@ -440,21 +486,9 @@ fun GalleryApp(
     ) {
       val appearanceState = stringResource(if (dark) R.string.appearance_dark_state else R.string.appearance_light_state)
       // While the drawer slides open, a tap beside it would reach the page underneath: the drawer's dimmed area only
-      // takes taps once the drawer is open. Until then the page ignores touches, and a tap on it closes the drawer,
-      // as a tap there does once the drawer is open.
-      Box(Modifier.fillMaxSize().then(if (drawerOpening) Modifier.pointerInput(Unit) {
-          awaitEachGesture {
-              val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-              down.consume()
-              var tap = true
-              do {
-                  val event = awaitPointerEvent(PointerEventPass.Initial)
-                  event.changes.forEach { it.consume() }
-                  if (event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) tap = false
-              } while (event.changes.any { it.pressed })
-              if (tap) scope.launch { drawer.close() }
-          }
-      } else Modifier)) {
+      // takes taps once the drawer is open. Until then the page ignores touches, and a tap or a swipe toward closing on
+      // it closes the drawer, as they do once the drawer is open.
+      Box(Modifier.fillMaxSize().then(if (drawerOpening) Modifier.swipeClosedWhileOpening(closingSign, page = true, sheet = null, onClose = closeDrawer) else Modifier)) {
       Scaffold(
         modifier = Modifier.testTag("gallery-shell").semantics { stateDescription = appearanceState }
             .then(if (libraryMenuOpen) Modifier.clearAndSetSemantics {} else Modifier),
@@ -509,22 +543,26 @@ fun GalleryApp(
                         IconButton(onClick = {
                             when {
                                 selected.isNotEmpty() -> selected = emptySet()
+                                openAlbumFolder != null -> albumFolderKey = null
                                 album != null -> { selectedAlbumId = null; query = PhotoQuery() }
                                 else -> selectedFolderKey = null
                             }
                         }, modifier = Modifier.testTag("collection-back")) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(if (album != null) R.string.back_to_albums else R.string.back_to_folders))
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(if (album != null && openAlbumFolder == null) R.string.back_to_albums else R.string.back_to_folders))
                         }
-                        Text(album?.name ?: base.firstOrNull()?.folder ?: selectedFolderKey!!.substringAfter(':').trimEnd('/').substringAfterLast('/'),
+                        val folderKey = openAlbumFolder ?: selectedFolderKey
+                        Text((if (openAlbumFolder == null) album?.name else null) ?: base.firstOrNull()?.folder
+                            ?: folderKey!!.substringAfter(':').trimEnd('/').substringAfterLast('/'),
                             Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (album == null) IconButton(onClick = { folderInfoOpen = true }, modifier = Modifier.offset(x = 28.dp).testTag("folder-info")) {
                             Icon(Icons.Outlined.Info, stringResource(R.string.folder_info))
                         }
-                    }
-                    if (album != null) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AssistChip(onClick = { pickingForAlbum = album.id }, label = { Text(stringResource(R.string.album_add_photos)) }, leadingIcon = { Icon(Icons.Outlined.Add, null, Modifier.size(16.dp)) })
-                            AssistChip(onClick = { folderAlbum = album }, label = { Text(stringResource(R.string.album_folders_chip, album.folderKeys.size)) }, leadingIcon = { Icon(Icons.Outlined.FolderOpen, null, Modifier.size(16.dp)) })
+                        // An album's actions sit beside its name rather than in a row of their own: adding photos, and the
+                        // options, which also link folders.
+                        else if (openAlbumFolder == null) Row(Modifier.offset(x = 28.dp)) {
+                            IconButton(onClick = { pickingForAlbum = album.id }, modifier = Modifier.testTag("album-add-photos")) {
+                                Icon(Icons.Outlined.AddPhotoAlternate, stringResource(R.string.album_add_photos))
+                            }
                             IconButton(onClick = { albumOptions = album }) { Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.album_options)) }
                         }
                     }
@@ -532,7 +570,11 @@ fun GalleryApp(
                         val folderCount = remember(showingFolders, filtered) { if (showingFolders) filtered.map { it.folderKey }.distinct().size else 0 }
                         CompactLibraryContext(
                             view = if (tab == Destination.LIBRARY && selectedFolderKey == null) stringResource(if (hiddenView) R.string.hidden_title
-                                else if (favoritesView) R.string.nav_favorites else libraryShortcut.labelRes) else null,
+                                else if (favoritesView) R.string.nav_favorites else libraryShortcut.labelRes)
+                                else if (album != null && openAlbumFolder == null) stringResource(albumView.labelRes) else null,
+                            // In an album its name opens the choice of view; the library has its own in the bar and the side menu.
+                            onViewSelect = if (album != null && openAlbumFolder == null) ({ albumView = it; selected = emptySet() }) else null,
+                            currentView = albumView,
                             count = (if (listingPending && filtered.isEmpty()) ""
                                 else if (model.readingDetails) stringResource(R.string.reading_metadata, model.loaded, model.photos.size)
                                 else if (showingFolders) pluralStringResource(R.plurals.folder_count, folderCount, folderCount)
@@ -565,18 +607,22 @@ fun GalleryApp(
                     if (needsHiddenSetup) HiddenSetup(hiddenActions, onStorageAccess = onRequestPhotos, modifier = Modifier.weight(1f), bottomContentPadding = barClearance + 24.dp + systemBottom)
                     else HiddenEmpty(model.scanningHidden, onManage = { hiddenAccessOpen = true })
                 } else if (showingFolders && filtered.isNotEmpty()) {
-                    FoldersScreen(filtered, onOpen = { selectedFolderKey = it; selected = emptySet() }, modifier = Modifier.weight(1f), columns = model.folderColumns,
+                    FoldersScreen(filtered, onOpen = { if (showingAlbumFolders) albumFolderKey = it else selectedFolderKey = it; selected = emptySet() }, modifier = Modifier.weight(1f), columns = model.folderColumns,
                         layout = model.folderLayout, roundedCorners = model.roundedFolderCorners, bottomContentPadding = barClearance + 18.dp + systemBottom)
                 } else if (tab == Destination.PLACES) {
                     PhotoMapScreen(filtered, hasLocationAccess, onRequestLocation, ::showPhoto, model.onlineMap, model::changeOnlineMap,
                         Modifier.weight(1f).padding(start = 22.dp, top = 14.dp, end = 22.dp, bottom = barClearance + 6.dp + systemBottom),
                         onPhotoGroupClick = { photo, place -> showPhoto(photo); viewerUris = place.map { it.uri } },
-                        viewerPhotoUri = viewerUri?.let { viewerShownUri ?: it })
+                        viewerPhotoUri = viewerUri?.let { viewerShownUri ?: it }, onMaximizedChange = { mapMaximized = it })
                 } else {
                     if (filtered.isEmpty()) {
                         if (listingPending && base.isEmpty()) Unit
                         else if (favoritesView && base.isEmpty()) EmptyState(Icons.Outlined.FavoriteBorder,
                             stringResource(R.string.photo_favorites_empty_title), stringResource(R.string.photo_favorites_empty_message))
+                        // An album that has photos, just none of this view's kind: back to all of them, not "add photos".
+                        else if (album != null && base.isEmpty() && albumView != LibraryShortcut.ALL && album.photos(library).isNotEmpty()) EmptyState(
+                            Icons.Outlined.FilterAltOff, stringResource(R.string.empty_filter_title), stringResource(R.string.album_view_empty_message),
+                            action = stringResource(R.string.album_view_show_all), onAction = { albumView = LibraryShortcut.ALL })
                         else EmptyState(
                             icon = if (base.isEmpty()) Icons.Outlined.PhotoLibrary else Icons.Outlined.FilterAltOff,
                             title = stringResource(if (base.isEmpty()) if (album != null) R.string.empty_album_title else R.string.empty_library_title else R.string.empty_filter_title),
@@ -678,15 +724,7 @@ fun GalleryApp(
         onSaveFavorite = model::saveFavoriteFilter, onRenameFavorite = model::renameFavoriteFilter,
         onRemoveFavorite = model::removeFavoriteFilter, onDismiss = { searchOpen = false }, initialAllFilters = fullFiltersInitially)
     if (binOpen) GalleryDialog(onDismissRequest = { binOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
-        val view = LocalView.current
-        SideEffect {
-            (view.parent as? DialogWindowProvider)?.window?.let { window ->
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
-                }
-            }
-        }
+        PageBarsFollowTheme()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             BinScreen(model.photoColumns, model::changePhotoColumns, onChanged = model::refresh, onBack = { binOpen = false },
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
@@ -880,6 +918,59 @@ private fun FolderInfoLine(label: String, value: String, action: (@Composable ()
     }
 }
 
+/**
+ * For the drawer while it slides open, when Material's drag is off: a swipe toward closing ([closingSign] is the sign of
+ * that direction along x) calls [onClose] as soon as it passes the touch slop, and the rest of it goes nowhere. On the
+ * drawer ([page] false) a tap still reaches its items and an upright swipe still scrolls them. On the [page] beside it,
+ * which must not be touched until the drawer is open, every touch stops here and a tap closes the drawer too.
+ *
+ * The drawer moves under the finger, so on it the finger's way is measured on the screen ([sheet] holds where the
+ * drawer is): a finger held still would otherwise seem to move against the drawer's way in, and a tap read as a swipe.
+ */
+private fun Modifier.swipeClosedWhileOpening(closingSign: Float, page: Boolean, sheet: DrawerSheetPlace?, onClose: () -> Unit) =
+    (if (sheet != null) onGloballyPositioned { sheet.coordinates = it } else this).pointerInput(closingSign, page, sheet) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (page) down.consume()
+        val startX = sheet?.x() ?: 0f
+        val slop = viewConfiguration.touchSlop
+        var moved = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+            val travel = change.position - down.position + Offset((sheet?.x() ?: 0f) - startX, 0f)
+            // A quick flick can arrive whole with the lift of the finger.
+            if (travel.x * closingSign > slop && abs(travel.x) >= abs(travel.y)) {
+                // Taken before the item below sees the move, so it does not count the swipe as a tap.
+                event.changes.forEach { it.consume() }
+                onClose()
+                if (!change.pressed) return@awaitEachGesture
+                break
+            }
+            if (page) event.changes.forEach { it.consume() }
+            if (travel.getDistance() > slop) {
+                moved = true
+                if (!page) return@awaitEachGesture
+            }
+            if (!change.pressed) {
+                if (page && !moved) onClose()
+                return@awaitEachGesture
+            }
+        }
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            event.changes.forEach { it.consume() }
+            if (event.changes.none { it.pressed }) break
+        }
+    }
+}
+
+/** Where the drawer is on the screen, for [swipeClosedWhileOpening]. */
+private class DrawerSheetPlace {
+    var coordinates: LayoutCoordinates? = null
+    fun x(): Float = coordinates?.takeIf { it.isAttached }?.positionInRoot()?.x ?: 0f
+}
+
 @Composable
 private fun DrawerLink(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     NavigationDrawerItem(label = { Text(label) }, selected = selected, onClick = onClick,
@@ -945,9 +1036,6 @@ internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = M
                 AsyncImage(rememberThumbnailRequest(cover), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)))))
             } else Icon(Icons.Outlined.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(45.dp))
-            Surface(Modifier.align(Alignment.BottomEnd).padding(10.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
-                Icon(Icons.Outlined.Link, stringResource(R.string.album_virtual), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(7.dp).size(16.dp))
-            }
         }
         Text(album.name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val photoCount = pluralStringResource(R.plurals.photo_count, contents.size, contents.size)
@@ -1031,9 +1119,12 @@ private fun folderAndParents(key: String): List<String> {
 @Composable
 private fun PhotoPickerDialog(photos: List<Photo>, columns: Int, layout: PhotoLayout, onColumnsChange: (Int) -> Unit, onDismiss: () -> Unit, onAdd: (Set<String>) -> Unit) {
     var picked by remember { mutableStateOf(setOf<String>()) }
-    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding()) {
+    // A page of its own, so it slides up and down like the bin and Settings.
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
+        PageBarsFollowTheme()
+        Surface(Modifier.fillMaxSize().testTag("photo-picker")) {
+            // Edge to edge, as the page behind: the photos scroll on under the navigation bar.
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.action_cancel)) }
                     Text(stringResource(R.string.picker_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -1041,18 +1132,43 @@ private fun PhotoPickerDialog(photos: List<Photo>, columns: Int, layout: PhotoLa
                 }
                 if (photos.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.picker_empty_title), stringResource(R.string.picker_empty_message))
                 else PhotoGrid(photos, picked, { picked = picked.toggle(it.uri) }, { picked = picked.toggle(it.uri) }, Modifier.weight(1f),
-                    columns = columns, layout = layout, onSelectionChange = { picked = it }, onColumnsChange = onColumnsChange)
+                    columns = columns, layout = layout, onSelectionChange = { picked = it }, onColumnsChange = onColumnsChange,
+                    bottomContentPadding = 18.dp + navigationBarBottom())
             }
         }
     }
 }
 
+/**
+ * Inside a full-screen page's window that reaches the screen's edges: the status and navigation bar icons are dark on
+ * the light theme and light on the dark one, as on the page behind.
+ */
+@Composable
+private fun PageBarsFollowTheme() {
+    val dark = LocalGalleryDarkTheme.current
+    val view = LocalView.current
+    SideEffect {
+        (view.parent as? DialogWindowProvider)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
+}
+
+/** The height of the navigation bar at the bottom of the screen, which a list scrolls on under. */
+@Composable
+private fun navigationBarBottom(): Dp = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+
 @Composable
 private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, layout: PhotoLayout, onColumnsChange: (Int) -> Unit, onDismiss: () -> Unit, onChoose: (String?) -> Unit) {
     val contents = remember(album, photos) { album.photos(photos) }
-    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding()) {
+    // Slides up like adding photos, the bin and Settings.
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
+        PageBarsFollowTheme()
+        Surface(Modifier.fillMaxSize().testTag("album-cover-picker")) {
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.cover_cancel)) }
                     Text(stringResource(R.string.cover_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -1061,7 +1177,7 @@ private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, la
                 TextButton(onClick = { onChoose(null) }, modifier = Modifier.padding(horizontal = 14.dp)) { Text(stringResource(R.string.cover_reset)) }
                 if (contents.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.cover_empty_title), stringResource(R.string.cover_empty_message))
                 else PhotoGrid(contents, setOfNotNull(album.coverUri), { onChoose(it.uri) }, { onChoose(it.uri) }, Modifier.weight(1f),
-                    columns = columns, layout = layout, onColumnsChange = onColumnsChange)
+                    columns = columns, layout = layout, onColumnsChange = onColumnsChange, bottomContentPadding = 18.dp + navigationBarBottom())
             }
         }
     }
