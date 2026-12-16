@@ -23,6 +23,30 @@ A calm, fast gallery for the photos and videos on your Android phone. Everything
 
 More detail: [docs/guide.md](docs/guide.md)
 
+## A closer look
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/search.png" width="240" alt="Search page with a rating filter, a saved search and the most used filters"><br>Filters and saved searches</td>
+    <td align="center" width="33%"><img src="docs/screenshots/albums.png" width="240" alt="Four albums with their cover photos"><br>Albums without copying files</td>
+    <td align="center" width="33%"><img src="docs/screenshots/widgets.png" width="240" alt="Home screen with four album widgets in two sizes"><br>Album widgets on the home screen</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/countries.png" width="240" alt="Countries page with one cover photo per country"><br>Photos by country, worked out offline</td>
+    <td align="center"><img src="docs/screenshots/statistics.png" width="240" alt="Statistics page with photo count, storage, years and places"><br>Statistics for the library</td>
+    <td align="center"><img src="docs/screenshots/editor.png" width="240" alt="Photo editor with a red circle drawn around the sun"><br>Crop, rotate and draw on a copy</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/themes.png" width="720" alt="The library in light, dark and pure black">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/tablet.png" width="720" alt="The library on a 10-inch tablet in landscape, six photos per row"><br>
+  Made for tablets too
+</p>
+
 ## Install
 
 - **Google Play:** [Local Gallery](https://play.google.com/store/apps/details?id=com.norfila.gallery).
