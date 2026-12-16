@@ -185,6 +185,8 @@ open class AlbumWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_album_count, if (compact) View.GONE else View.VISIBLE)
                 views.setTextViewText(R.id.widget_album_title, title)
                 views.setTextViewText(R.id.widget_album_count, detail)
+                // Switched off in the widget's settings, only the picture shows; a screen reader still hears the name.
+                views.setViewVisibility(R.id.widget_album_label, if (store.showsTitle(widgetId)) View.VISIBLE else View.GONE)
                 views.setContentDescription(R.id.widget_album_root, context.getString(R.string.widget_open_album, title, detail))
                 val cover = state.coverUri?.let { thumbnail(context, it) }?.let { source ->
                     val portrait = context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
@@ -193,7 +195,7 @@ open class AlbumWidgetProvider : AppWidgetProvider() {
                     val density = context.resources.displayMetrics.density
                     // Bound RemoteViews bitmap memory even if a launcher supplies enormous sizes.
                     val scale = min(1f, 512f / (max(widthDp, heightDp) * density))
-                    roundedWidgetCover(source, (widthDp * density * scale).roundToInt(), (heightDp * density * scale).roundToInt(), 24 * density * scale)
+                    roundedWidgetCover(source, (widthDp * density * scale).roundToInt(), (heightDp * density * scale).roundToInt(), WIDGET_CORNER_DP * density * scale)
                 }
                 views.setImageViewBitmap(R.id.widget_album_cover, cover)
                 views.setViewVisibility(R.id.widget_album_placeholder, if (cover == null) View.VISIBLE else View.GONE)
@@ -296,6 +298,9 @@ internal fun snapshot(albumId: Long?, album: Album?, photos: List<Photo>?, permi
 
 /** A one-cell widget prioritizes its cover and a single readable album label. */
 internal fun compactWidget(minWidthDp: Int, minHeightDp: Int): Boolean = minWidthDp < 110 || minHeightDp < 110
+
+/** The widget's corners, the same as the widgets of the sibling apps (RemoteControl, HomeHub). The drawables match it. */
+internal const val WIDGET_CORNER_DP = 18f
 
 /**
  * Clip pixels before sending them to RemoteViews: XML clipToOutline is unavailable on

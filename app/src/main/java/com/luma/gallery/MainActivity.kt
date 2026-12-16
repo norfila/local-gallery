@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.core.content.ContextCompat
 import com.luma.gallery.ui.GalleryApp
+import com.luma.gallery.ui.GalleryNotes
+import com.luma.gallery.ui.NoteIcons
 import com.luma.gallery.ui.GalleryTheme
 import com.luma.gallery.ui.LocalGalleryDarkTheme
 import com.luma.gallery.widget.WidgetContract
@@ -105,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         val request = ExternalPhotoContract.request(intent)
         if (request == null) {
             if (intent?.action == Intent.ACTION_VIEW || intent?.action == ExternalPhotoContract.REVIEW_ACTION) {
-                Toast.makeText(this, R.string.external_unsupported, Toast.LENGTH_LONG).show()
+                GalleryNotes.show(this, R.string.external_unsupported, NoteIcons.Problem)
                 consumePhotoIntent()
             }
             return
@@ -114,7 +115,7 @@ class MainActivity : AppCompatActivity() {
         externalPhotoJob = lifecycleScope.launch {
             val photo = ExternalPhotoReader(this@MainActivity).read(request)
             if (photo != null) requestedPhoto = photo else {
-                Toast.makeText(this@MainActivity, R.string.external_unreadable, Toast.LENGTH_LONG).show()
+                GalleryNotes.show(this@MainActivity, R.string.external_unreadable, NoteIcons.Problem)
                 consumePhotoIntent()
             }
         }

@@ -16,12 +16,14 @@ class LibraryStore(context: Context) : Closeable {
     fun albums(): List<Album> = helper.readableDatabase.transaction { db ->
         val names = linkedMapOf<Long, String>()
         val covers = mutableMapOf<Long, String?>()
+        val views = mutableMapOf<Long, String?>()
         val photoUris = mutableMapOf<Long, MutableSet<String>>()
         val folderKeys = mutableMapOf<Long, MutableSet<String>>()
-        db.query("albums", arrayOf("id", "name", "cover_uri"), null, null, null, null, "name_key ASC, id ASC").use { cursor ->
+        db.query("albums", arrayOf("id", "name", "cover_uri", "view"), null, null, null, null, "name_key ASC, id ASC").use { cursor ->
             while (cursor.moveToNext()) {
                 names[cursor.getLong(0)] = cursor.getString(1)
                 covers[cursor.getLong(0)] = if (cursor.isNull(2)) null else cursor.getString(2)
+                views[cursor.getLong(0)] = if (cursor.isNull(3)) null else cursor.getString(3)
             }
         }
         db.query("album_photos", arrayOf("album_id", "uri"), null, null, null, null, null).use { cursor ->
@@ -31,7 +33,7 @@ class LibraryStore(context: Context) : Closeable {
             while (cursor.moveToNext()) folderKeys.getOrPut(cursor.getLong(0)) { linkedSetOf() }.add(cursor.getString(1))
         }
         names.map { (id, name) ->
-            Album(id, name, photoUris[id]?.toSet().orEmpty(), folderKeys[id]?.toSet().orEmpty(), covers[id])
+            Album(id, name, photoUris[id]?.toSet().orEmpty(), folderKeys[id]?.toSet().orEmpty(), covers[id], views[id])
         }
     }
 
@@ -64,6 +66,14 @@ class LibraryStore(context: Context) : Closeable {
     fun deleteAlbum(id: Long) {
         helper.writableDatabase.transaction { db ->
             db.delete("albums", "id = ?", arrayOf(id.toString()))
+        }
+    }
+
+    /** The view the album opens at next time; null for all items. */
+    fun setAlbumView(id: Long, view: String?) {
+        helper.writableDatabase.transaction { db ->
+            val values = ContentValues().apply { if (view == null) putNull("view") else put("view", view) }
+            db.update("albums", values, "id = ?", arrayOf(id.toString()))
         }
     }
 
@@ -192,7 +202,7 @@ private inline fun <T> SQLiteDatabase.transaction(block: (SQLiteDatabase) -> T):
     }
 }
 
-private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "luma_library.db", null, 4) {
+private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "luma_library.db", null, 5) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -203,7 +213,7 @@ private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "lum
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE albums (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, cover_uri TEXT)")
+        db.execSQL("CREATE TABLE albums (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, cover_uri TEXT, view TEXT)")
         db.execSQL("CREATE TABLE album_photos (album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, uri TEXT NOT NULL, PRIMARY KEY (album_id, uri))")
         db.execSQL("CREATE TABLE album_folders (album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE, folder_key TEXT NOT NULL, PRIMARY KEY (album_id, folder_key))")
         db.execSQL("CREATE TABLE ratings (uri TEXT PRIMARY KEY NOT NULL, rating INTEGER NOT NULL CHECK (rating BETWEEN 0 AND 5))")
@@ -216,7 +226,14 @@ private class LibraryDatabase(context: Context) : SQLiteOpenHelper(context, "lum
         if (oldVersion < 2) db.execSQL("ALTER TABLE albums ADD COLUMN cover_uri TEXT")
         if (oldVersion < 3) db.execSQL(CREATE_FAVORITES)
         if (oldVersion < 4) db.execSQL(CREATE_MARKED_IN_ANDROID)
+        if (oldVersion < 5 && !db.hasColumn("albums", "view")) db.execSQL("ALTER TABLE albums ADD COLUMN view TEXT")
     }
+
+    private fun SQLiteDatabase.hasColumn(table: String, column: String): Boolean =
+        rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val name = cursor.getColumnIndexOrThrow("name")
+            generateSequence { if (cursor.moveToNext()) cursor.getString(name) else null }.any { it == column }
+        }
 
     private companion object {
         const val CREATE_FAVORITES = "CREATE TABLE IF NOT EXISTS favorites (uri TEXT PRIMARY KEY NOT NULL)"

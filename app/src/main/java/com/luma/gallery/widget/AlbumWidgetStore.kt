@@ -4,7 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import java.util.UUID
 
-/** Each home-screen instance keeps its own album, including after process restarts. */
+/** Each home-screen instance keeps its own album and whether it shows the album's name, including after process restarts. */
 internal class AlbumWidgetStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("album_widgets", Context.MODE_PRIVATE)
 
@@ -15,11 +15,17 @@ internal class AlbumWidgetStore(context: Context) {
         preferences.edit().putLong("widget_$widgetId", albumId).commit()
     }
 
-    fun remove(widgetId: Int) { preferences.edit().remove("widget_$widgetId").commit() }
+    fun showsTitle(widgetId: Int): Boolean = preferences.getBoolean("title_$widgetId", true)
+
+    fun setShowsTitle(widgetId: Int, show: Boolean) { preferences.edit().putBoolean("title_$widgetId", show).commit() }
+
+    fun remove(widgetId: Int) { preferences.edit().remove("widget_$widgetId").remove("title_$widgetId").commit() }
 
     fun move(oldId: Int, newId: Int) {
         val album = albumId(oldId) ?: return
+        val title = showsTitle(oldId)
         save(newId, album)
+        setShowsTitle(newId, title)
         if (oldId != newId) remove(oldId)
     }
 

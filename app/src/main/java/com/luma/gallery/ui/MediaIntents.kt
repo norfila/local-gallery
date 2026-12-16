@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.luma.gallery.R
 import com.luma.gallery.data.Photo
@@ -40,7 +39,7 @@ internal fun sharePhotos(context: Context, photos: List<Photo>) {
         }
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, context.getString(R.string.share_title)))
-    }.onFailure { Toast.makeText(context, R.string.share_unavailable, Toast.LENGTH_SHORT).show() }
+    }.onFailure { GalleryNotes.show(context, R.string.share_unavailable, NoteIcons.Problem) }
 }
 
 internal fun openWith(context: Context, photo: Photo) {
@@ -48,7 +47,7 @@ internal fun openWith(context: Context, photo: Photo) {
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(shareableUri(context, photo), photo.mimeType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(view, context.getString(R.string.viewer_open_with)))
-    }.onFailure { Toast.makeText(context, R.string.open_with_unavailable, Toast.LENGTH_SHORT).show() }
+    }.onFailure { GalleryNotes.show(context, R.string.open_with_unavailable, NoteIcons.Problem) }
 }
 
 /**
@@ -82,11 +81,11 @@ internal fun useAs(context: Context, photo: Photo) {
         val attach = Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(shareableUri(context, photo), photo.mimeType)
             .putExtra("mimeType", photo.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(attach, context.getString(R.string.viewer_use_as)))
-    }.onFailure { Toast.makeText(context, R.string.open_with_unavailable, Toast.LENGTH_SHORT).show() }
+    }.onFailure { GalleryNotes.show(context, R.string.open_with_unavailable, NoteIcons.Problem) }
 }
 
 internal fun openLocation(context: Context, latitude: Double, longitude: Double) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude")))
-    }.onFailure { Toast.makeText(context, R.string.open_with_unavailable, Toast.LENGTH_SHORT).show() }
+    }.onFailure { GalleryNotes.show(context, R.string.open_with_unavailable, NoteIcons.Problem) }
 }

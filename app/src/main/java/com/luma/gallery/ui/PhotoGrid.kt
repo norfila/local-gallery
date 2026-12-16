@@ -113,6 +113,8 @@ internal fun PhotoGrid(
     bottomContentPadding: Dp = 18.dp,
     badge: ((Photo) -> String?)? = null,
     markedUri: String? = null,
+    // Off where a photo is picked for a single purpose, such as an album's cover: only the [badge] shows then.
+    showMarks: Boolean = true,
 ) {
     val monthFormat = remember { DateTimeFormatter.ofPattern("LLLL yyyy").withZone(ZoneId.systemDefault()) }
     val unknownDate = stringResource(R.string.grid_date_unavailable)
@@ -346,7 +348,7 @@ internal fun PhotoGrid(
                 }
                 items(entries, key = Photo::uri, contentType = { "photo" }) { photo ->
                     PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri)
+                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks)
                 }
             }
         }
@@ -360,9 +362,9 @@ internal fun PhotoGrid(
                 }
                 items(entries, key = Photo::uri, contentType = { if (list) "row" else "photo" }) { photo ->
                     if (list) PhotoListRow(photo, photo.uri in selected, selected.isNotEmpty(),
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri)
+                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks)
                     else PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri)
+                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks)
                 }
             }
         }
@@ -397,7 +399,8 @@ private fun PhotoMonthHeader(month: String, entries: List<Photo>, selected: Set<
 
 @Composable
 private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layout: PhotoLayout,
-    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false) {
+    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false,
+    marks: Boolean = true) {
     val ratio = if (layout == PhotoLayout.MASONRY && photo.width > 0 && photo.height > 0)
         (photo.width.toFloat() / photo.height).coerceIn(.35f, 3f) else 1f
     val rounded = LocalRoundedPhotoCorners.current
@@ -412,7 +415,8 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
         }
         .combinedClickable(onClick = onClick, onLongClick = if (parentHandlesLongPress) null else onLongClick)) {
         AsyncImage(rememberThumbnailRequest(photo), contentDescription = photo.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)), startY = 150f)))
+        // The shade only keeps the white marks readable; without them the photo shows as it is.
+        if (marks) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)), startY = 150f)))
         if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = .3f)))
         // A marked photo has a ring in the app's colour, and its label sits at the bottom left, beside the other marks.
         if (marked) Box(Modifier.fillMaxSize().border(4.dp, MaterialTheme.colorScheme.primary, shape))
@@ -429,6 +433,7 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
                     modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
                 Spacer(Modifier.width(5.dp))
             }
+            if (!marks) return@Row
             if (photo.mimeType.startsWith("video/")) Icon(Icons.Outlined.PlayArrow, stringResource(R.string.grid_video), tint = Color.White, modifier = Modifier.size(17.dp))
             if (photo.rating > 0) {
                 Icon(Icons.Outlined.Star, null, tint = Color(0xFFF2E6B8), modifier = Modifier.size(12.dp))
@@ -446,7 +451,8 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
 /** A table-like row: thumbnail, name, date and file details, with rating and GPS at the end. */
 @Composable
 private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false) {
+    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false,
+    marks: Boolean = true) {
     val context = LocalContext.current
     val rounded = LocalRoundedPhotoCorners.current
     val shape = if (rounded) RoundedCornerShape(10.dp) else RectangleShape
@@ -487,12 +493,12 @@ private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (badge != null) Text(badge, style = MaterialTheme.typography.labelSmall, color = accent)
         }
-        if (photo.favorite) Icon(Icons.Filled.Favorite, stringResource(R.string.grid_favorite), tint = accent, modifier = Modifier.size(16.dp))
-        if (photo.rating > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (marks && photo.favorite) Icon(Icons.Filled.Favorite, stringResource(R.string.grid_favorite), tint = accent, modifier = Modifier.size(16.dp))
+        if (marks && photo.rating > 0) Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Star, null, tint = accent, modifier = Modifier.size(14.dp))
             Text("${photo.rating}", color = main, style = MaterialTheme.typography.labelMedium)
         }
-        if (photo.hasLocation) Icon(Icons.Outlined.Place, stringResource(R.string.grid_has_gps), tint = quiet, modifier = Modifier.size(16.dp))
+        if (marks && photo.hasLocation) Icon(Icons.Outlined.Place, stringResource(R.string.grid_has_gps), tint = quiet, modifier = Modifier.size(16.dp))
         if (selecting) Icon(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
             stringResource(if (selected) R.string.grid_selected else R.string.grid_not_selected),
             tint = if (selected) accent else quiet, modifier = Modifier.size(22.dp))

@@ -51,4 +51,19 @@ class ThumbnailSamplingTest {
             assertTrue(keptWidth == tile || keptHeight == tile || keptWidth == tile + 1 || keptHeight == tile + 1)
         }
     }
+
+    @Test fun aCoverIsReadFromThePhotoOnlyWhenThePreviewWouldBeStretched() {
+        // Android's 571 x 428 preview of a 4:3 photo, cropped to a square cover.
+        assertTrue("a cover 650 pixels wide on a sharp phone", MediaStoreThumbnailFetcher.previewTooSmall(571, 428, 650, 650))
+        assertFalse("a cover the preview covers", MediaStoreThumbnailFetcher.previewTooSmall(571, 428, 420, 420))
+        assertFalse("not for a few pixels", MediaStoreThumbnailFetcher.previewTooSmall(571, 428, 460, 460))
+        assertFalse(MediaStoreThumbnailFetcher.previewTooSmall(0, 0, 650, 650))
+    }
+
+    @Test fun nearbyCoverSizesShareOneKeptCopy() {
+        assertEquals(512, MediaStoreThumbnailFetcher.coverSide(487, 487))
+        assertEquals(512, MediaStoreThumbnailFetcher.coverSide(488, 500))
+        assertEquals(768, MediaStoreThumbnailFetcher.coverSide(650, 650))
+        assertEquals(128, MediaStoreThumbnailFetcher.coverSide(0, 0))
+    }
 }

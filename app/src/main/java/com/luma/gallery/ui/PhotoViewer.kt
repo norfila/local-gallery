@@ -142,7 +142,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import android.app.WallpaperManager
 import android.view.WindowManager
-import android.widget.Toast
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -154,7 +153,6 @@ private val ViewerWhite = Color(0xFFF5F3ED)
 private val ViewerMuted = Color(0xFFB9BFC5)
 /** Follows the chosen colours (Settings / Appearance); the viewer is always dark, so it is the dark-mode accent. */
 private val ViewerAccent: Color @Composable get() = LocalViewerAccent.current
-private val ViewerSheet = Color(0xFF151B23)
 
 /**
  * Full-screen viewer modelled on Google Photos and Aves:
@@ -577,8 +575,9 @@ fun PhotoViewer(
                         .graphicsLayer { translationY = (1f - detailsProgress) * sheetHeightPx }
                         .testTag("photo-metadata-sheet"),
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = ViewerSheet,
-                    contentColor = ViewerWhite,
+                    // The app's own colours, light or dark as the app is, like its other windows; only the viewer stays dark.
+                    color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     DetailsPanel(
                         photo = photo,
@@ -600,7 +599,7 @@ fun PhotoViewer(
             wallpaperChoice = null
             scope.launch {
                 val done = applyWallpaper(context, target, which)
-                Toast.makeText(context, if (done) R.string.wallpaper_done else R.string.wallpaper_failed, Toast.LENGTH_SHORT).show()
+                GalleryNotes.show(context, if (done) R.string.wallpaper_done else R.string.wallpaper_failed, if (done) NoteIcons.Done else NoteIcons.Problem)
             }
         })
     }
@@ -1251,31 +1250,31 @@ private fun DetailsPanel(
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
         Column(handleModifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(ViewerMuted.copy(alpha = .5f)))
+                Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f)))
             }
             Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(if (photo.isVideo) R.string.details_video_title else R.string.details_photo_title),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text(photo.name, color = ViewerMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(photo.name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.details_close), tint = ViewerWhite) }
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.details_close), tint = MaterialTheme.colorScheme.onSurface) }
             }
         }
         LazyColumn(listModifier.fillMaxWidth().weight(1f).testTag("photo-details-list")) {
             item(key = "summary") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (photo.dateTaken > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.CalendarToday, null, tint = ViewerMuted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.CalendarToday, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         Text(DateFormat.getDateTimeInstance(DateFormat.FULL, DateFormat.SHORT).format(Date(photo.dateTaken)),
                             style = MaterialTheme.typography.bodyMedium)
                     }
                     val latitude = photo.latitude
                     val longitude = photo.longitude
                     if (latitude != null && longitude != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.Place, null, tint = ViewerMuted, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Place, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                         Text("%.5f, %.5f".format(latitude, longitude), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { openLocation(context, latitude, longitude) }, colors = ButtonDefaults.textButtonColors(contentColor = ViewerAccent)) {
+                        TextButton(onClick = { openLocation(context, latitude, longitude) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)) {
                             Text(stringResource(R.string.details_open_map))
                         }
                     }
@@ -1289,24 +1288,24 @@ private fun DetailsPanel(
                         Row {
                             (1..5).forEach { star ->
                                 Icon(if (photo.embeddedRating >= star) Icons.Filled.Star else Icons.Outlined.StarBorder, null,
-                                    tint = if (photo.embeddedRating >= star) ViewerAccent else ViewerMuted, modifier = Modifier.size(18.dp))
+                                    tint = if (photo.embeddedRating >= star) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
-                        Text(ratingLabel, style = MaterialTheme.typography.bodyMedium, color = ViewerMuted)
+                        Text(ratingLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 22.dp, vertical = 6.dp), color = Color.White.copy(alpha = .08f))
+                HorizontalDivider(Modifier.padding(horizontal = 22.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
             val loaded = details
             if (loaded == null) {
                 item(key = "loading") {
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = ViewerAccent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                     }
                 }
             } else {
                 loaded.notice?.let { notice ->
-                    item(key = "notice") { Text(notice, Modifier.padding(horizontal = 22.dp, vertical = 10.dp), color = ViewerMuted, style = MaterialTheme.typography.bodySmall) }
+                    item(key = "notice") { Text(notice, Modifier.padding(horizontal = 22.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
                 }
                 loaded.categories.forEach { category ->
                     val open = category.section.name in expanded
@@ -1319,18 +1318,18 @@ private fun DetailsPanel(
                             }.padding(horizontal = 22.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = ViewerWhite)
-                            Text(category.entries.size.toString(), color = ViewerMuted, style = MaterialTheme.typography.labelMedium)
+                            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(category.entries.size.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                             Spacer(Modifier.width(10.dp))
                             Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                stringResource(if (open) R.string.details_collapse else R.string.details_expand, title), tint = ViewerMuted)
+                                stringResource(if (open) R.string.details_collapse else R.string.details_expand, title), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (open) {
                         if (category.entries.isEmpty()) {
                             item(key = "empty-${category.section.name}") {
                                 Text(stringResource(R.string.details_no_metadata), Modifier.padding(start = 22.dp, end = 22.dp, bottom = 14.dp),
-                                    color = ViewerMuted, style = MaterialTheme.typography.bodySmall)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         itemsIndexed(category.entries, key = { index, _ -> "${category.section.name}-$index" }) { _, entry ->
@@ -1338,7 +1337,7 @@ private fun DetailsPanel(
                         }
                     }
                     item(key = "divider-${category.section.name}") {
-                        HorizontalDivider(Modifier.padding(horizontal = 22.dp), color = Color.White.copy(alpha = .08f))
+                        HorizontalDivider(Modifier.padding(horizontal = 22.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
@@ -1354,17 +1353,17 @@ private fun MetadataValue(entry: MetadataDetail) {
     val longValue = entry.value.length > 300
     Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(entry.label, Modifier.weight(1f), color = ViewerMuted, style = MaterialTheme.typography.labelMedium)
+            Text(entry.label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             IconButton(onClick = { clipboard.setText(AnnotatedString(entry.value)) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.ContentCopy, stringResource(R.string.details_copy, entry.label), tint = ViewerMuted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.ContentCopy, stringResource(R.string.details_copy, entry.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             }
         }
         SelectionContainer {
             Text(if (longValue && !expanded) entry.value.take(300) + "…" else entry.value,
-                color = ViewerWhite, style = MaterialTheme.typography.bodySmall)
+                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
         }
         if (longValue) {
-            TextButton(onClick = { expanded = !expanded }, colors = ButtonDefaults.textButtonColors(contentColor = ViewerAccent)) {
+            TextButton(onClick = { expanded = !expanded }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)) {
                 Text(stringResource(if (expanded) R.string.details_show_less else R.string.details_show_all))
             }
         }

@@ -59,6 +59,7 @@ class PhotoActionsUiTest {
             val folderColumns = preferences.folderColumns()
             val folderLayout = preferences.folderLayout()
             val roundedFolders = preferences.roundedFolderCorners()
+            val coverCounts = preferences.showCoverCounts()
             val layout = preferences.photoLayout()
             val favorites = preferences.favoriteFilters()
             try {
@@ -67,6 +68,7 @@ class PhotoActionsUiTest {
                 preferences.setFolderColumns(2)
                 preferences.setFolderLayout(PhotoLayout.GRID)
                 preferences.setRoundedFolderCorners(true)
+                preferences.setShowCoverCounts(true)
                 preferences.setPhotoLayout(PhotoLayout.GRID)
                 preferences.setFavoriteFilters(emptyList())
                 val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -85,6 +87,7 @@ class PhotoActionsUiTest {
                 preferences.setFolderColumns(folderColumns)
                 preferences.setFolderLayout(folderLayout)
                 preferences.setRoundedFolderCorners(roundedFolders)
+                preferences.setShowCoverCounts(coverCounts)
                 preferences.setPhotoLayout(layout)
                 preferences.setFavoriteFilters(favorites)
             }
@@ -117,6 +120,9 @@ class PhotoActionsUiTest {
         }
         assertEquals(destinationPath, relativePath())
         assertArrayEquals(originalBytes, originalContents())
+        // The Undo note shows above the open photo too.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("action-note").fetchSemanticsNodes().isNotEmpty() }
+        capture("move-undo-viewer")
         compose.runOnIdle {
             val moved = model.photos.single { it.uri == source.toString() }
             assertEquals(destinationName, moved.folder)
@@ -170,7 +176,7 @@ class PhotoActionsUiTest {
         // The note that follows offers to undo: each file returns to the folder it came from.
         compose.onNode(hasText("2 items moved to folder") and hasAnyAncestor(hasTestTag("action-note"))).assertExists()
         capture("move-undo-note")
-        compose.onNodeWithTag("action-note-action").performClick()
+        compose.onNode(hasTestTag("gallery-note-action") and hasAnyAncestor(hasTestTag("action-note"))).performClick()
         compose.waitUntil(20_000) {
             model.photos.any { it.uri == source.toString() && it.folderKey == "external_primary:$sourcePath" }
         }
@@ -218,12 +224,20 @@ class PhotoActionsUiTest {
         compose.onNodeWithTag("arrangement-button").performClick()
         compose.onNodeWithTag("folder-layout-sheet").assertExists()
         compose.onNodeWithTag("folder-layout-list").performClick()
-        // Masonry is not offered for folders, and the per-row choice disappears in list mode.
+        // Masonry is not offered for folders, and the per-row choice stays greyed in list mode, so the window keeps its size.
         compose.onNodeWithTag("folder-layout-masonry").assertDoesNotExist()
-        compose.onNodeWithTag("folder-columns-choice-3").assertDoesNotExist()
+        compose.onNodeWithTag("folder-columns-choice-3").assertIsNotEnabled()
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithTag("folder-grid").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "List"))
         assertEquals(PhotoLayout.LIST, AppPreferences(context).folderLayout())
+        // The number of items can be switched off, for folders, albums and countries together.
+        val countTag = "folder-count-external_primary:$sourcePath"
+        compose.onNodeWithTag(countTag, useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("arrangement-button").performClick()
+        compose.onNodeWithTag("show-cover-counts").performScrollTo().performClick()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithTag(countTag, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(false, AppPreferences(context).showCoverCounts())
         // The path is not under the folder name any more; the info button shows it.
         compose.onNodeWithText(sourcePath.trimEnd('/')).assertDoesNotExist()
         compose.onNodeWithTag("folder-external_primary:$sourcePath").performClick()

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoAlbum
+import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import com.luma.gallery.data.MediaRepository
 import com.luma.gallery.data.Photo
 import com.luma.gallery.image.rememberThumbnailRequest
 import com.luma.gallery.ui.GalleryTheme
+import com.luma.gallery.ui.SwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,6 +73,8 @@ class AlbumWidgetConfigureActivity : AppCompatActivity() {
                 var library by remember { mutableStateOf<List<Photo>>(emptyList()) }
                 var failed by remember { mutableStateOf(false) }
                 var saving by remember { mutableStateOf(false) }
+                val store = remember { AlbumWidgetStore(this@AlbumWidgetConfigureActivity) }
+                var showTitle by remember { mutableStateOf(store.showsTitle(widgetId)) }
                 val scope = rememberCoroutineScope()
                 LaunchedEffect(Unit) {
                     albums = withContext(Dispatchers.IO) { runCatching { LibraryStore(this@AlbumWidgetConfigureActivity).use { it.albums() } }.getOrNull() }
@@ -92,7 +96,17 @@ class AlbumWidgetConfigureActivity : AppCompatActivity() {
                                     Text(stringResource(R.string.widget_configure_open_gallery))
                                 }
                             }
-                            else -> LazyVerticalGrid(GridCells.Adaptive(140.dp), Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp),
+                            else -> {
+                            // Saved at once: from the home screen's widget settings, a widget that already has its album
+                            // changes without choosing the album again.
+                            SwitchRow(stringResource(R.string.widget_show_name), Icons.Outlined.Title, showTitle, "widget-show-name", { show ->
+                                showTitle = show
+                                scope.launch(Dispatchers.IO) {
+                                    store.setShowsTitle(widgetId, show)
+                                    if (store.albumId(widgetId) != null) runCatching { AlbumWidgetProvider.updateWidgets(this@AlbumWidgetConfigureActivity, intArrayOf(widgetId)) }
+                                }
+                            })
+                            LazyVerticalGrid(GridCells.Adaptive(140.dp), Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                                 items(albums!!, key = { it.id }) { album ->
                                     val members = remember(album, library) { album.photos(library) }
@@ -126,6 +140,7 @@ class AlbumWidgetConfigureActivity : AppCompatActivity() {
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
+                            }
                             }
                         }
                         TextButton(onClick = { finish() }, modifier = Modifier.padding(bottom = 12.dp)) { Text(stringResource(R.string.action_cancel)) }

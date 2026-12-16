@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.luma.gallery.R
 import com.luma.gallery.data.BinItem
 import com.luma.gallery.data.MediaBin
+import com.luma.gallery.data.MediaManagement
 import com.luma.gallery.data.PhotoLayout
 import kotlin.math.ceil
 import kotlin.math.max
@@ -40,10 +41,11 @@ internal fun BinScreen(columns: Int, onColumnsChange: (Int) -> Unit, onChanged: 
     val items by produceState<List<BinItem>?>(null, revision) { value = bin.load() }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var confirmEmpty by remember { mutableStateOf(false) }
+    var confirmForever by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val currentOnChanged by rememberUpdatedState(onChanged)
-    LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
+    LaunchedEffect(message) { message?.let { snackbar.showNote(it, icon = NoteIcons.Problem); message = null } }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) { selected = emptySet(); revision++; currentOnChanged() }
     }
@@ -54,6 +56,9 @@ internal fun BinScreen(columns: Int, onColumnsChange: (Int) -> Unit, onChanged: 
     val all = items.orEmpty()
     val chosen = all.filter { it.photo.uri in selected }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
+    val selecting = selected.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    // The bar (76 dp, 10 dp above and below) and the usual 24 dp, over Android's own navigation strip.
+    val actionBarClearance = 96.dp + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     BackHandler(selected.isEmpty()) { onBack() }
 
     Box(modifier.fillMaxSize().testTag("bin-screen")) {
@@ -69,20 +74,9 @@ internal fun BinScreen(columns: Int, onColumnsChange: (Int) -> Unit, onChanged: 
                     }
                 } else {
                     IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, stringResource(R.string.selection_cancel)) }
-                    Text(pluralStringResource(R.plurals.selected_count, selected.size, selected.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        TextButton(onClick = { launch { bin.restoreRequest(chosen) } }, modifier = Modifier.testTag("bin-restore")) {
-                            Icon(Icons.Outlined.RestoreFromTrash, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.bin_restore))
-                        }
-                        TextButton(onClick = { launch { bin.deleteForeverRequest(chosen) } }, modifier = Modifier.testTag("bin-delete-forever"),
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                            Icon(Icons.Outlined.DeleteForever, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.bin_delete_forever))
-                        }
-                    }
+                    // Only the count: the actions sit in the bar at the bottom, as in the library, so the count keeps its room.
+                    Text(pluralStringResource(R.plurals.selected_count, selected.size, selected.size), Modifier.weight(1f).testTag("bin-selected-count"),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 }
             }
             Text(stringResource(R.string.bin_explanation), Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp),
@@ -97,7 +91,8 @@ internal fun BinScreen(columns: Int, onColumnsChange: (Int) -> Unit, onChanged: 
                         onClick = { photo -> selected = selected.toggle(photo.uri) },
                         onLongClick = { photo -> selected = selected.toggle(photo.uri) },
                         modifier = Modifier.weight(1f), groupByMonth = false, columns = columns, layout = PhotoLayout.GRID,
-                        onSelectionChange = { selected = it }, onColumnsChange = onColumnsChange, bottomContentPadding = 24.dp,
+                        onSelectionChange = { selected = it }, onColumnsChange = onColumnsChange,
+                        bottomContentPadding = if (selecting) actionBarClearance else 24.dp,
                         badge = { photo ->
                             val expires = byUri[photo.uri]?.expiresAtMillis ?: 0L
                             if (expires <= 0) null else {
@@ -108,8 +103,34 @@ internal fun BinScreen(columns: Int, onColumnsChange: (Int) -> Unit, onChanged: 
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        if (selecting) SelectionActionBar(listOf(
+            SelectionAction(stringResource(R.string.bin_restore), stringResource(R.string.bin_restore), Icons.Outlined.RestoreFromTrash, "bin-restore") {
+                launch { bin.restoreRequest(chosen) }
+            },
+            SelectionAction(stringResource(R.string.bin_delete_forever), stringResource(R.string.bin_delete_forever), Icons.Outlined.DeleteForever,
+                "bin-delete-forever", danger = true) {
+                // Android asks before deleting, unless Gallery may manage media; then Gallery asks itself.
+                if (MediaManagement.granted(context)) confirmForever = true else launch { bin.deleteForeverRequest(chosen) }
+            },
+        ), Modifier.align(Alignment.BottomCenter))
+        GallerySnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (selecting) 112.dp else 16.dp))
     }
+
+    if (confirmForever) GalleryAlertDialog(
+        onDismissRequest = { confirmForever = false },
+        title = { Text(stringResource(R.string.bin_delete_forever_confirm_title)) },
+        text = { Text(pluralStringResource(R.plurals.bin_empty_confirm_message, chosen.size, chosen.size)) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmForever = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) launch { bin.deleteForeverRequest(chosen) }
+            }, modifier = Modifier.testTag("bin-delete-forever-confirm")) {
+                Text(stringResource(R.string.bin_delete_forever), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmForever = false }) { Text(stringResource(R.string.action_cancel)) } },
+    )
 
     if (confirmEmpty) GalleryAlertDialog(
         onDismissRequest = { confirmEmpty = false },

@@ -157,8 +157,12 @@ class LibraryStoreTest {
         assertEquals(setOf("content://photos/7"), store.favorites())
         // Version 4 adds the marks Gallery gave in Android, empty after the upgrade.
         assertEquals(emptySet<String>(), store.markedInAndroid())
+        // Version 5 remembers the view chosen in an album; an upgraded album opens at all items.
+        assertEquals(null, store.albums().first { it.id == 42L }.view)
+        store.setAlbumView(42, "FOLDERS")
+        assertEquals("FOLDERS", store.albums().first { it.id == 42L }.view)
         SQLiteDatabase.openDatabase(context.getDatabasePath("luma_library.db").path, null, SQLiteDatabase.OPEN_READONLY).use {
-            assertEquals(4, it.version)
+            assertEquals(5, it.version)
         }
     }
 

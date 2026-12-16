@@ -179,8 +179,13 @@ fun GalleryApp(
     var libraryMenuOpen by remember { mutableStateOf(false) }
     var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
     // Inside an album: All, Photos, Videos or Folders, as in the library, and the folder opened from Folders. Each album
-    // opens at All again.
-    var albumView by rememberSaveable(selectedAlbumId) { mutableStateOf(LibraryShortcut.ALL) }
+    // opens at the view last chosen in it.
+    var albumView by rememberSaveable(selectedAlbumId) { mutableStateOf(model.albums.firstOrNull { it.id == selectedAlbumId }?.view
+        ?.let { saved -> LibraryShortcut.entries.firstOrNull { it.name == saved } } ?: LibraryShortcut.ALL) }
+    val chooseAlbumView: (LibraryShortcut) -> Unit = { view ->
+        albumView = view
+        selectedAlbumId?.let { model.setAlbumView(it, view.name.takeIf { view != LibraryShortcut.ALL }) }
+    }
     var albumFolderKey by rememberSaveable(selectedAlbumId) { mutableStateOf<String?>(null) }
     var query by rememberSaveable(stateSaver = PhotoQuerySaver) { mutableStateOf(PhotoQuery()) }
     var order by rememberSaveable { mutableStateOf(PhotoOrder.NEWEST) }
@@ -220,6 +225,8 @@ fun GalleryApp(
     var externalAlbumNotice by remember { mutableStateOf(false) }
     var binOpen by rememberSaveable { mutableStateOf(false) }
     var folderLayoutOpen by remember { mutableStateOf(false) }
+    // Folders, albums and countries share one arrangement.
+    val coverArrangement = CoverArrangement(model.folderColumns, model.folderLayout, model.roundedFolderCorners, model.showCoverCounts)
     var folderInfoOpen by remember { mutableStateOf(false) }
     var hiddenAccessOpen by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -273,11 +280,12 @@ fun GalleryApp(
                     viewerUris = remaining
                 }
                 scope.launch {
-                    snackbar.showSnackbar(resources.getQuantityString(if (MediaBin.supported) R.plurals.moved_to_bin else R.plurals.deleted_count, uris.size, uris.size))
+                    snackbar.showNote(resources.getQuantityString(if (MediaBin.supported) R.plurals.moved_to_bin else R.plurals.deleted_count, uris.size, uris.size),
+                        icon = Icons.Outlined.DeleteOutline)
                 }
             }
         },
-        onMessage = { message -> scope.launch { snackbar.showSnackbar(message) } },
+        onMessage = { message -> scope.launch { snackbar.showNote(message, icon = NoteIcons.Problem) } },
     )
     // Hearts go to Gallery's own list at once; only Settings sends them to Android (see PhotoFavorites).
     val markFavorite: (List<Photo>, Boolean) -> Unit = { photos, favorite -> model.markFavorites(photos.filter { it.favorite != favorite }, favorite) }
@@ -392,7 +400,7 @@ fun GalleryApp(
             viewerUri = null
             selectedAlbumId = model.albums.firstOrNull { it.id == requestedAlbumId }?.id
             onAlbumRequestHandled()
-            if (selectedAlbumId == null && requestedAlbumId > 0) snackbar.showSnackbar(resources.getString(R.string.album_missing))
+            if (selectedAlbumId == null && requestedAlbumId > 0) snackbar.showNote(resources.getString(R.string.album_missing), icon = NoteIcons.Problem)
         }
     }
     LaunchedEffect(requestedPhoto?.uri) {
@@ -422,8 +430,10 @@ fun GalleryApp(
     LaunchedEffect(barsMayHide, tab, countryView, statsView, hiddenView, favoritesView, libraryShortcut, selectedAlbumId, selectedFolderKey, query) { bars.show() }
     val barsShown = !barsMayHide || !bars.hidden
     LaunchedEffect(model.error) {
-        model.error?.let { snackbar.showSnackbar(it); model.clearError() }
+        model.error?.let { snackbar.showNote(it, icon = NoteIcons.Problem); model.clearError() }
     }
+    // Notes from opening other apps, the wallpaper and photos other apps send.
+    LaunchedEffect(Unit) { GalleryNotes.notes.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(model.photos) {
         if (selected.isNotEmpty()) {
             val available = withContext(Dispatchers.Default) { library.mapTo(hashSetOf()) { it.uri } }
@@ -479,7 +489,7 @@ fun GalleryApp(
                 Spacer(Modifier.height(20.dp))
                 DrawerLink(stringResource(R.string.nav_library), Icons.Outlined.GridView, plainLibrary && libraryShortcut == LibraryShortcut.ALL) { navigate(Destination.LIBRARY) }
                 DrawerLink(stringResource(R.string.view_photos), Icons.Outlined.PhotoLibrary, plainLibrary && libraryShortcut == LibraryShortcut.PHOTOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.PHOTOS) }
-                DrawerLink(stringResource(R.string.view_videos), Icons.Outlined.Videocam, plainLibrary && libraryShortcut == LibraryShortcut.VIDEOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.VIDEOS) }
+                DrawerLink(stringResource(R.string.view_videos), Icons.Outlined.PlayCircle, plainLibrary && libraryShortcut == LibraryShortcut.VIDEOS) { navigate(Destination.LIBRARY, library = LibraryShortcut.VIDEOS) }
                 DrawerLink(stringResource(R.string.view_folders), Icons.Outlined.FolderOpen, plainLibrary && libraryShortcut == LibraryShortcut.FOLDERS) { navigate(Destination.LIBRARY, library = LibraryShortcut.FOLDERS) }
                 // Library views above the line, collections and places below.
                 HorizontalDivider(Modifier.padding(16.dp).testTag("drawer-divider-library"))
@@ -516,7 +526,6 @@ fun GalleryApp(
       Scaffold(
         modifier = Modifier.testTag("gallery-shell").semantics { stateDescription = appearanceState }
             .then(if (libraryMenuOpen) Modifier.clearAndSetSemantics {} else Modifier),
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = barClearance)) },
     ) { padding ->
         // Photos, folders and albums run to the bottom edge, under Android's navigation strip, instead of stopping
         // at an empty band above it. Each list adds the strip's height to its own bottom space, so its last row
@@ -557,7 +566,8 @@ fun GalleryApp(
             } else if (tab == Destination.ALBUMS && album == null) {
                 AlbumList(model.albums.filter { it.name.contains(query.search, ignoreCase = true) }, model.photos,
                     onOpen = { selectedAlbumId = it.id; query = PhotoQuery() },
-                    onNew = { newAlbum = true }, bottomContentPadding = barClearance + 18.dp + systemBottom,
+                    onNew = { newAlbum = true }, arrangement = coverArrangement, onArrange = { folderLayoutOpen = true },
+                    bottomContentPadding = barClearance + 18.dp + systemBottom,
                 )
             } else {
                 AnimatedVisibility(barsShown) { Column(Modifier.padding(horizontal = 22.dp)) {
@@ -598,7 +608,7 @@ fun GalleryApp(
                                 else if (favoritesView) R.string.nav_favorites else libraryShortcut.labelRes)
                                 else if (album != null && openAlbumFolder == null) stringResource(albumView.labelRes) else null,
                             // In an album its name opens the choice of view; the library has its own in the bar and the side menu.
-                            onViewSelect = if (album != null && openAlbumFolder == null) ({ albumView = it; selected = emptySet() }) else null,
+                            onViewSelect = if (album != null && openAlbumFolder == null) ({ chooseAlbumView(it); selected = emptySet() }) else null,
                             currentView = albumView,
                             count = (if (listingPending && filtered.isEmpty()) ""
                                 else if (model.readingDetails) stringResource(R.string.reading_metadata, model.loaded, model.photos.size)
@@ -627,13 +637,14 @@ fun GalleryApp(
                         onPhotoGroupClick = { photo, group -> if (selected.isNotEmpty()) selected = selected.toggle(photo.uri) else { showPhoto(photo); viewerUris = group.map { it.uri } } },
                         backHandlingEnabled = !drawer.isOpen && selected.isEmpty(), columns = model.photoColumns, layout = model.photoLayout,
                         selectedUris = selected, onSelectionChange = { selected = it },
-                        onColumnsChange = model::changePhotoColumns, bottomContentPadding = barClearance + 18.dp + systemBottom, initialCountry = countryFocus)
+                        onColumnsChange = model::changePhotoColumns, bottomContentPadding = barClearance + 18.dp + systemBottom, initialCountry = countryFocus,
+                        arrangement = coverArrangement, onArrange = { folderLayoutOpen = true })
                 } else if (hiddenView && selectedFolderKey == null && (needsHiddenSetup || base.isEmpty())) {
                     if (needsHiddenSetup) HiddenSetup(hiddenActions, onStorageAccess = onRequestPhotos, modifier = Modifier.weight(1f), bottomContentPadding = barClearance + 24.dp + systemBottom)
                     else HiddenEmpty(model.scanningHidden, onManage = { hiddenAccessOpen = true })
                 } else if (showingFolders && filtered.isNotEmpty()) {
-                    FoldersScreen(filtered, onOpen = { if (showingAlbumFolders) albumFolderKey = it else selectedFolderKey = it; selected = emptySet() }, modifier = Modifier.weight(1f), columns = model.folderColumns,
-                        layout = model.folderLayout, roundedCorners = model.roundedFolderCorners, bottomContentPadding = barClearance + 18.dp + systemBottom)
+                    FoldersScreen(filtered, onOpen = { if (showingAlbumFolders) albumFolderKey = it else selectedFolderKey = it; selected = emptySet() }, modifier = Modifier.weight(1f),
+                        arrangement = coverArrangement, bottomContentPadding = barClearance + 18.dp + systemBottom)
                 } else if (tab == Destination.PLACES) {
                     mapShown = true
                 } else {
@@ -644,7 +655,7 @@ fun GalleryApp(
                         // An album that has photos, just none of this view's kind: back to all of them, not "add photos".
                         else if (album != null && base.isEmpty() && albumView != LibraryShortcut.ALL && album.photos(library).isNotEmpty()) EmptyState(
                             Icons.Outlined.FilterAltOff, stringResource(R.string.empty_filter_title), stringResource(R.string.album_view_empty_message),
-                            action = stringResource(R.string.album_view_show_all), onAction = { albumView = LibraryShortcut.ALL })
+                            action = stringResource(R.string.album_view_show_all), onAction = { chooseAlbumView(LibraryShortcut.ALL) })
                         else EmptyState(
                             icon = if (base.isEmpty()) Icons.Outlined.PhotoLibrary else Icons.Outlined.FilterAltOff,
                             title = stringResource(if (base.isEmpty()) if (album != null) R.string.empty_album_title else R.string.empty_library_title else R.string.empty_filter_title),
@@ -707,14 +718,14 @@ fun GalleryApp(
           if (album != null) add(SelectionAction(stringResource(R.string.selection_bar_remove), stringResource(R.string.album_remove_links),
               Icons.Outlined.BookmarkRemove, "selection-remove") {
               val folderLinks = album.copy(photoUris = emptySet())
-              val includesLinkedFolderPhotos = model.photos.any { it.uri in selected && folderLinks.contains(it) }
+              val staying = model.photos.count { it.uri in selected && folderLinks.contains(it) }
               model.removePhotos(album.id, selected)
               selected = emptySet()
-              if (includesLinkedFolderPhotos) scope.launch {
-                  val result = snackbar.showSnackbar(
-                      message = resources.getString(R.string.album_linked_photos_stay),
-                      actionLabel = resources.getString(R.string.album_linked_folders), duration = SnackbarDuration.Long,
-                  )
+              // Photos that came in through a linked folder stay; the note says why and leads to the folder links.
+              if (staying > 0) scope.launch {
+                  val result = snackbar.showNote(resources.getQuantityString(R.plurals.album_linked_photos_stay, staying),
+                      title = resources.getQuantityString(R.plurals.album_linked_photos_stay_title, staying, staying),
+                      icon = Icons.Outlined.Link, action = resources.getString(R.string.album_linked_folders))
                   if (result == SnackbarResult.ActionPerformed) folderAlbum = album
               }
           })
@@ -767,11 +778,11 @@ fun GalleryApp(
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing))
         }
     }
-    if (settingsOpen) GallerySettingsPage(model, hasFullPhotoAccess, hasPhotoAccess, hasLocationAccess, hasAllFilesAccess, snackbar,
+    if (settingsOpen) GallerySettingsPage(model, hasFullPhotoAccess, hasPhotoAccess, hasLocationAccess, hasAllFilesAccess,
         onScan = model::rescan,
         onPhotos = onRequestPhotos, onLocation = onRequestLocation, onDismiss = { settingsOpen = false })
-    FolderLayoutDialog(folderLayoutOpen, model.folderColumns, model.folderLayout, model.roundedFolderCorners, model::changeFolderColumns,
-        model::changeFolderLayout, model::changeRoundedFolderCorners) { folderLayoutOpen = false }
+    FolderLayoutDialog(folderLayoutOpen, coverArrangement, model::changeFolderColumns, model::changeFolderLayout,
+        model::changeRoundedFolderCorners, model::changeShowCoverCounts) { folderLayoutOpen = false }
     HiddenAccessSheet(hiddenAccessOpen, model, hasAllFilesAccess) { hiddenAccessOpen = false }
     if (folderInfoOpen) selectedFolderKey?.let { key -> FolderInfoDialog(key, base) { folderInfoOpen = false } }
     PhotoLayoutDialog(layoutOpen, model.photoColumns, model.photoLayout, model.roundedPhotoCorners, model::changePhotoColumns,
@@ -782,7 +793,7 @@ fun GalleryApp(
         onDelete = { albumOptions = null; deleteAlbum = it })
     widgetAlbum?.let { target -> WidgetSizeDialog(onDismiss = { widgetAlbum = null }, onChoose = { size ->
         widgetAlbum = null
-        if (!AlbumWidgetProvider.pinAlbum(context, target.id, size)) scope.launch { snackbar.showSnackbar(resources.getString(R.string.widget_pin_manually, size.label)) }
+        if (!AlbumWidgetProvider.pinAlbum(context, target.id, size)) scope.launch { snackbar.showNote(resources.getString(R.string.widget_pin_manually, size.label), icon = Icons.Outlined.Widgets) }
     }) }
     if (newAlbum) AlbumNameDialog(stringResource(R.string.album_new_title), stringResource(R.string.album_create), onDismiss = { newAlbum = false }, onSave = { name ->
         model.createAlbum(name, onCreated = { newAlbum = false; tab = Destination.ALBUMS; selectedAlbumId = it; query = PhotoQuery() })
@@ -851,15 +862,17 @@ fun GalleryApp(
                     viewerUris = listOf(saved.uri)
                     viewerUri = saved.uri
                 }
-                android.widget.Toast.makeText(context, R.string.editor_copy_saved, android.widget.Toast.LENGTH_SHORT).show()
+                snackbar.showNote(resources.getString(R.string.editor_copy_saved), icon = NoteIcons.Done)
             }
         })
     }
     // One tap on a folder moves the files, so the note that follows offers to put them back.
     val undoMove = rememberMoveUndo { _, failed ->
         model.refresh()
-        android.widget.Toast.makeText(context, if (failed == 0) resources.getString(R.string.move_undone)
-            else resources.getQuantityString(R.plurals.move_undo_failed, failed, failed), android.widget.Toast.LENGTH_SHORT).show()
+        scope.launch {
+            if (failed == 0) snackbar.showNote(resources.getString(R.string.move_undone), icon = NoteIcons.Done)
+            else snackbar.showNote(resources.getQuantityString(R.plurals.move_undo_failed, failed, failed), icon = NoteIcons.Problem)
+        }
     }
     if (movingPhotos.isNotEmpty()) MoveDestinationPage(movingPhotos, model.photos, onDismiss = { movingPhotos = emptyList() }, onMoved = { moved, failed, asked ->
         if (asked) androidAsked()
@@ -874,9 +887,11 @@ fun GalleryApp(
             else -> resources.getQuantityString(R.plurals.move_done_count, moved, moved)
         }, origins)
     })
+    // Notes sit in a small window of their own, above the floating navigation or, over an open photo, above its bar.
+    GallerySnackbarHost(snackbar, window = true, bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
     moveNote?.let { note ->
         ActionNote(note.message, stringResource(R.string.move_undo), onAction = { moveNote = null; undoMove(note.origins) }, onDismiss = { moveNote = null },
-            bottom = if (viewerUri == null) barClearance + 4.dp else 100.dp)
+            bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
     }
     // After the Undo note, so the two do not compete.
     if (offerMediaManagement && moveNote == null) {
@@ -899,7 +914,7 @@ fun GalleryApp(
         // The page closes on the tap that chooses an album, so a short note says where the photos went.
         fun added(album: String) {
             addingUris = emptySet(); selected = emptySet()
-            android.widget.Toast.makeText(context, resources.getString(R.string.album_added, album), android.widget.Toast.LENGTH_SHORT).show()
+            scope.launch { snackbar.showNote(resources.getString(R.string.album_added, album), icon = Icons.Outlined.BookmarkAdded) }
         }
         AlbumDestinationPage(model.albums, model.photos, addingUris.size,
             onChoose = { model.addPhotos(it.id, addingUris); added(it.name) },
@@ -1048,38 +1063,40 @@ internal fun EmptyState(icon: ImageVector, title: String, message: String, actio
 }
 
 @Composable
-private fun AlbumList(albums: List<Album>, photos: List<Photo>, onOpen: (Album) -> Unit, onNew: () -> Unit, bottomContentPadding: Dp = 114.dp) {
+private fun AlbumList(albums: List<Album>, photos: List<Photo>, onOpen: (Album) -> Unit, onNew: () -> Unit, arrangement: CoverArrangement,
+    onArrange: () -> Unit, bottomContentPadding: Dp = 114.dp) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 24.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(pluralStringResource(R.plurals.album_count, albums.size, albums.size), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onArrange, modifier = Modifier.testTag("album-arrangement-button")) {
+                Icon(Icons.Outlined.DashboardCustomize, stringResource(R.string.folder_arrangement_title), Modifier.size(19.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             FilledTonalIconButton(onClick = onNew) { Icon(Icons.Outlined.Add, stringResource(R.string.album_create)) }
         }
         if (albums.isEmpty()) {
             EmptyState(Icons.Outlined.CollectionsBookmark, stringResource(R.string.albums_empty_title), stringResource(R.string.albums_empty_message), stringResource(R.string.albums_empty_action), onNew)
-        } else LazyVerticalGrid(columns = GridCells.Adaptive(155.dp), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = bottomContentPadding), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            items(albums, key = { it.id }) { album -> AlbumTile(album, photos) { onOpen(album) } }
-        }
+        } else CoverCollection(albums, key = { it.id }, arrangement, stringResource(R.string.nav_albums),
+            entry = { album -> albumEntry(album, photos) }, onOpen = onOpen, testTag = "album-grid", top = 12.dp,
+            bottomContentPadding = bottomContentPadding)
     }
 }
 
-/** An album as its cover, name and size: on the Albums page, and where a destination album is chosen. */
+/** An album as a cover entry: its cover, name, the number of its items and, in words, its photos and linked folders. */
 @Composable
-internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun albumEntry(album: Album, photos: List<Photo>, tag: String = "album-${album.id}"): CoverEntry {
     val contents = remember(album, photos) { album.photos(photos) }
     val cover = remember(album, photos) { album.coverPhoto(photos) }
-    Column(modifier.clickable(onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1.03f).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            if (cover != null) {
-                AsyncImage(rememberThumbnailRequest(cover), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.35f)))))
-            } else Icon(Icons.Outlined.FolderOpen, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(45.dp))
-        }
-        Text(album.name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val photoCount = pluralStringResource(R.plurals.photo_count, contents.size, contents.size)
-        Text(if (album.folderKeys.isEmpty()) photoCount else stringResource(R.string.album_summary, photoCount,
-            pluralStringResource(R.plurals.folder_count, album.folderKeys.size, album.folderKeys.size)),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    val photoCount = pluralStringResource(R.plurals.photo_count, contents.size, contents.size)
+    val words = if (album.folderKeys.isEmpty()) photoCount else stringResource(R.string.album_summary, photoCount,
+        pluralStringResource(R.plurals.folder_count, album.folderKeys.size, album.folderKeys.size))
+    return CoverEntry(tag, album.name, cover, contents.size, words)
+}
+
+/** An album where a destination album is chosen: the same tile as on the Albums page, with its number. */
+@Composable
+internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = Modifier, tag: String = "album-${album.id}", onClick: () -> Unit) {
+    CoverTile(albumEntry(album, photos, tag), RoundedCornerShape(16.dp), compact = false, showCount = true, modifier = modifier, onClick = onClick)
 }
 
 /** Naming a new album, which also says what an album is, or renaming one ([initial] its name), which needs no saying. */
@@ -1167,7 +1184,7 @@ private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, la
                 if (contents.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.cover_empty_title), stringResource(R.string.cover_empty_message))
                 else PhotoGrid(contents, emptySet(), { onChoose(it.uri) }, { onChoose(it.uri) }, Modifier.weight(1f),
                     columns = columns, layout = layout, onColumnsChange = onColumnsChange, bottomContentPadding = 18.dp + navigationBarBottom(),
-                    badge = { if (it.uri == coverUri) coverLabel else null }, markedUri = coverUri)
+                    badge = { if (it.uri == coverUri) coverLabel else null }, markedUri = coverUri, showMarks = false)
             }
         }
     }

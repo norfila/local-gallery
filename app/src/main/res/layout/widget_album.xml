@@ -15,6 +15,7 @@
         <ImageView android:id="@+id/widget_album_placeholder" android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="center" android:src="@drawable/widget_album_icon_auto" android:contentDescription="@null" />
     </FrameLayout>
     <LinearLayout
+        android:id="@+id/widget_album_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"

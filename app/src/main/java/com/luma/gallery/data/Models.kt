@@ -44,6 +44,8 @@ data class Album(
     val photoUris: Set<String> = emptySet(),
     val folderKeys: Set<String> = emptySet(),
     val coverUri: String? = null,
+    /** The view last chosen inside the album (Photos, Videos, Folders), or null for all items. */
+    val view: String? = null,
 ) {
     /** Linked folders bring in only visible media; a hidden item joins an album only when added on purpose. */
     fun contains(photo: Photo): Boolean = photo.uri in photoUris || !photo.hidden && folderKeys.any { key ->

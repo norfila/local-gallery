@@ -21,6 +21,8 @@
     <!-- Photo arrangement -->
     <string name="arrangement_title">Fotoanordnung</string>
     <string name="arrangement_hint">Tipp: Zieh zwei Finger auf deinen Fotos zusammen oder auseinander, um die Spaltenzahl zu ändern.</string>
+    <string name="arrangement_hint_list">Tipp: In der Liste stehen bei jedem Foto Datum, Größe und ob es einen Ort hat.</string>
+    <string name="list_one_per_row">Liste: 1 pro Reihe</string>
     <string name="layout_grid">Raster</string>
     <string name="layout_masonry">Mosaik</string>
     <string name="arrangement_state">%1$s, %2$s, %3$s</string>
@@ -78,6 +80,7 @@
     <string name="bin_delete_forever">Endgültig löschen</string>
     <string name="bin_empty_title">Der Papierkorb ist leer.</string>
     <string name="bin_empty_message">Gelöschte Fotos und Videos bleiben 30 Tage hier, bevor Android sie entfernt.</string>
+    <string name="bin_delete_forever_confirm_title">Endgültig löschen?</string>
     <string name="bin_empty_confirm_title">Papierkorb leeren?</string>
     <plurals name="bin_empty_confirm_message">
         <item quantity="one">%d Element wird endgültig gelöscht.</item>
@@ -253,7 +256,6 @@
     <string name="nav_places">Karte</string>
     <string name="nav_countries">Länder</string>
     <string name="nav_statistics">Statistik</string>
-    <string name="stats_subtitle">Auf deinem Handy aus deinen Fotos und Videos ermittelt.</string>
     <string name="stats_counting_countries">Länder werden gezählt …</string>
     <string name="stats_reading">Details von %1$s der %2$s Elemente gelesen. Kameras, Bewertungen und Orte kommen beim Weiterlesen hinzu.</string>
     <string name="stats_section_overview">Überblick</string>
@@ -358,8 +360,8 @@
     <string name="move_mixed_note">Movies-Ordner fehlen hier: Android legt dort keine Fotos ab.</string>
     <string name="external_album_title">Aus deiner Mediathek öffnen</string>
     <string name="external_album_message">Dieses Foto wurde mit vorübergehendem Zugriff geteilt. Öffne es aus der Mediathek deines Geräts, um es dauerhaft mit einem Album zu verknüpfen.</string>
-    <string name="external_unsupported">Gallery kann Fotos und Videos öffnen, die eine andere App über eine Content-URI teilt.</string>
-    <string name="external_unreadable">Dieses Foto oder Video konnte nicht geöffnet werden. Die App muss eventuell Zugriff gewähren.</string>
+    <string name="external_unsupported">Gallery kann diese Datei nicht öffnen. Teile sie in der anderen App als Foto oder Video.</string>
+    <string name="external_unreadable">Dieses Foto oder Video konnte nicht geöffnet werden. Die andere App hat Gallery keinen Zugriff darauf gegeben.</string>
     <string name="storage_internal_path">Interner Speicher · %s</string>
 
     <!-- Albums -->
@@ -373,7 +375,15 @@
     <string name="album_view_show_all">Alle Elemente zeigen</string>
     <string name="album_view_choose">Wählen, was dieses Album zeigt</string>
     <string name="album_options">Albumoptionen</string>
-    <string name="album_linked_photos_stay">Fotos aus verknüpften Ordnern bleiben in diesem Album. Entferne die Ordnerverknüpfung, um sie auszuschließen.</string>
+    <plurals name="album_linked_photos_stay">
+        <item quantity="one">Es stammt aus einem verknüpften Ordner. Entferne die Verknüpfung, um es herauszunehmen.</item>
+        <item quantity="other">Sie stammen aus verknüpften Ordnern. Entferne die Verknüpfung eines Ordners, um seine Fotos herauszunehmen.</item>
+    </plurals>
+    <plurals name="album_linked_photos_stay_title">
+        <item quantity="one">%d Foto bleibt im Album</item>
+        <item quantity="other">%d Fotos bleiben im Album</item>
+    </plurals>
+    <string name="note_dismiss">Ausblenden</string>
     <string name="album_remove_links">Direkt verknüpfte Fotos aus dem Album entfernen</string>
     <string name="album_new_title">Eine neue Sammlung</string>
     <string name="album_create">Album erstellen</string>
@@ -411,7 +421,7 @@
     <string name="cover_title">Albumbild</string>
     <string name="cover_empty_title">Zuerst Fotos hinzufügen</string>
     <string name="cover_empty_message">Die Fotos deines Albums erscheinen hier als Vorschaubilder.</string>
-    <string name="widget_pin_manually">Wähle „Gallery-Album %s“ in der Widget-Auswahl deines Launchers.</string>
+    <string name="widget_pin_manually">Halte den Startbildschirm gedrückt, tippe auf „Widgets“ und wähle „Gallery-Album %s“.</string>
 
     <!-- Errors -->
     <string name="error_saved_data">Gespeicherte Alben und Bewertungen konnten nicht geladen werden.</string>
@@ -470,7 +480,7 @@
     <string name="navigation_size_large">Groß</string>
     <string name="settings_rotate_viewer_only">Nur beim Ansehen von Fotos drehen</string>
     <string name="settings_rotate_viewer_only_subtitle">Die Mediathek bleibt hochkant; Fotos, der Editor und die Vollbildkarte drehen sich mit dem Handy.</string>
-    <string name="settings_folders_per_row">Ordner pro Reihe</string>
+    <string name="settings_folders_per_row">Pro Reihe</string>
     <string name="settings_scan">Mediathek scannen</string>
     <string name="settings_scan_subtitle">Fotos, Videos und Metadaten</string>
     <string name="settings_media_access">Medienzugriff</string>
@@ -641,17 +651,16 @@
     <string name="widget_cover_description">Albumbild</string>
     <string name="widget_configure_heading">Album-Widget</string>
     <string name="widget_configure_message">Wähle das Album, das auf deinem Startbildschirm erscheinen soll.</string>
+    <string name="widget_show_name">Albumnamen anzeigen</string>
     <string name="widget_configure_failed">Die Alben konnten nicht geladen werden. Öffne Gallery und versuche es erneut.</string>
     <string name="widget_configure_empty">Erstelle zuerst ein Album in Gallery und komm dann hierher zurück.</string>
     <string name="widget_configure_open_gallery">Gallery öffnen</string>
 
     <!-- Countries -->
     <string name="countries_all">Alle Länder</string>
-    <string name="countries_subtitle">Deine Fotos, gruppiert nach dem Ort der Aufnahme.</string>
     <string name="countries_permission_message">Gallery braucht Zugriff auf die GPS-Metadaten deiner Fotos, um sie nach Ländern zu gruppieren. Die Koordinaten bleiben auf deinem Gerät.</string>
     <string name="countries_empty_title">Keine Fotos zum Gruppieren</string>
     <string name="countries_empty_message">Fotos mit gespeicherten GPS-Metadaten erscheinen hier nach Ländern.</string>
-    <string name="countries_offline_note">Funktioniert offline · inklusive Inseln und Küsten</string>
     <string name="countries_no_location">Kein Standort</string>
     <string name="countries_not_scanned">Noch nicht gescannt</string>
     <string name="countries_unmatched">GPS ohne Land</string>
@@ -863,9 +872,10 @@
     <!-- Lists, folder arrangement and info -->
     <string name="layout_list">Liste</string>
     <string name="arrangement_list_state">%1$s, %2$s</string>
-    <string name="folder_arrangement_title">Ordneranordnung</string>
-    <string name="folder_arrangement_preview_description">Ordnervorschau: %1$s</string>
-    <string name="settings_rounded_folder_corners">Abgerundete Ordnerecken</string>
+    <string name="folder_arrangement_title">Ordner, Alben und Länder</string>
+    <string name="folder_arrangement_preview_description">Vorschau: %1$s</string>
+    <string name="settings_rounded_folder_corners">Abgerundete Ecken</string>
+    <string name="settings_show_counts">Anzahl anzeigen</string>
     <string name="folder_info">Ordnerinformationen</string>
     <string name="folder_info_location">Speicherort</string>
     <string name="folder_info_contents">Inhalt</string>

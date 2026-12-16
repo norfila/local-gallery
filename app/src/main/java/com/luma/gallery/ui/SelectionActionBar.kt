@@ -22,7 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** [label] is the short word under the icon; [description] is what a screen reader says for the action. */
-internal class SelectionAction(val label: String, val description: String, val icon: ImageVector, val tag: String, val onClick: () -> Unit)
+/** A [danger] action, such as deleting for good, is drawn in the error colour. */
+internal class SelectionAction(val label: String, val description: String, val icon: ImageVector, val tag: String,
+    val danger: Boolean = false, val onClick: () -> Unit)
 
 /**
  * What can be done with the selected items. It takes the floating navigation's place and shape while a selection
@@ -33,8 +35,8 @@ internal fun SelectionActionBar(actions: List<SelectionAction>, modifier: Modifi
     Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = 400.dp).fillMaxWidth().height(76.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant).testTag("selection-bar").padding(6.dp)) {
-            val tint = MaterialTheme.colorScheme.onSurfaceVariant
             actions.forEach { action ->
+                val tint = if (action.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).testTag(action.tag)
                     .clickable(role = Role.Button, onClick = action.onClick)
                     .semantics { contentDescription = action.description }.padding(horizontal = 2.dp),

@@ -189,6 +189,14 @@ class AlbumWidgetTest {
             val secondView = hostView(idB)
             assertEquals(first.name, firstView.findViewById<TextView>(R.id.widget_album_title).text.toString())
             assertEquals(second.name, secondView.findViewById<TextView>(R.id.widget_album_title).text.toString())
+            // The name can be switched off per widget, in its settings; the other widget keeps it.
+            storage.setShowsTitle(idB, false)
+            AlbumWidgetProvider.updateWidgets(context, intArrayOf(idA, idB))
+            assertEquals(View.GONE, hostView(idB).findViewById<View>(R.id.widget_album_label).visibility)
+            assertEquals(View.VISIBLE, hostView(idA).findViewById<View>(R.id.widget_album_label).visibility)
+            storage.setShowsTitle(idB, true)
+            AlbumWidgetProvider.updateWidgets(context, intArrayOf(idB))
+            assertEquals(View.VISIBLE, hostView(idB).findViewById<View>(R.id.widget_album_label).visibility)
             instrumentation.runOnMainSync {
                 val smallSize = (48 * density).toInt()
                 firstView.measure(View.MeasureSpec.makeMeasureSpec(smallSize, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(smallSize, View.MeasureSpec.EXACTLY))

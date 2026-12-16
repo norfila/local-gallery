@@ -150,6 +150,8 @@ class AppPreferences(context: Context) {
     fun setFolderLayout(layout: PhotoLayout) { preferences.edit().putString("folder_layout", layout.name).apply() }
     fun roundedFolderCorners(): Boolean = runCatching { preferences.getBoolean("rounded_folder_corners", true) }.getOrDefault(true)
     fun setRoundedFolderCorners(rounded: Boolean) { preferences.edit().putBoolean("rounded_folder_corners", rounded).apply() }
+    fun showCoverCounts(): Boolean = runCatching { preferences.getBoolean("show_cover_counts", true) }.getOrDefault(true)
+    fun setShowCoverCounts(show: Boolean) { preferences.edit().putBoolean("show_cover_counts", show).apply() }
     fun photoLayout(): PhotoLayout = runCatching {
         PhotoLayout.valueOf(preferences.getString("photo_layout", PhotoLayout.GRID.name)!!)
     }.getOrDefault(PhotoLayout.GRID)

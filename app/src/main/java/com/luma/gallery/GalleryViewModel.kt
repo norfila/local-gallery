@@ -77,6 +77,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         private set
     var roundedFolderCorners by mutableStateOf(preferences.roundedFolderCorners())
         private set
+    /** Whether folders, albums and countries show how many items each holds. */
+    var showCoverCounts by mutableStateOf(preferences.showCoverCounts())
+        private set
     var photoLayout by mutableStateOf(preferences.photoLayout())
         private set
     var favoriteFilters by mutableStateOf(preferences.favoriteFilters())
@@ -433,6 +436,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     fun changeFolderColumns(columns: Int) { preferences.setFolderColumns(columns); folderColumns = columns.coerceIn(1, 6) }
     fun changeFolderLayout(layout: PhotoLayout) { preferences.setFolderLayout(layout); folderLayout = preferences.folderLayout() }
     fun changeRoundedFolderCorners(rounded: Boolean) { preferences.setRoundedFolderCorners(rounded); roundedFolderCorners = rounded }
+    fun changeShowCoverCounts(show: Boolean) { preferences.setShowCoverCounts(show); showCoverCounts = show }
     fun changePhotoLayout(layout: PhotoLayout) { preferences.setPhotoLayout(layout); photoLayout = layout }
     fun changeShowHiddenMedia(show: Boolean) {
         preferences.setShowHiddenMedia(show)
@@ -508,6 +512,16 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     fun renameAlbum(id: Long, name: String) = updateLibrary { store.renameAlbum(id, name) }
     fun setAlbumCover(id: Long, uri: String?) = updateLibrary { store.setAlbumCover(id, uri) }
     fun deleteAlbum(id: Long) = updateLibrary { store.deleteAlbum(id) }
+    /** Remembers the view chosen inside an album; widgets show the album the same either way, so they are left alone. */
+    fun setAlbumView(id: Long, view: String?) {
+        albums = albums.map { if (it.id == id) it.copy(view = view) else it }
+        viewModelScope.launch {
+            try {
+                libraryMutex.withLock { withContext(Dispatchers.IO) { store.setAlbumView(id, view) } }
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (failure: Exception) { error = failure.userMessage(getApplication(), R.string.error_change) }
+        }
+    }
     fun addPhotos(id: Long, uris: Set<String>) = updateLibrary { store.addPhotos(id, uris) }
     fun removePhotos(id: Long, uris: Set<String>) = updateLibrary { store.removePhotos(id, uris) }
     fun addFolders(id: Long, keys: Set<String>) = updateLibrary { store.addFolders(id, keys) }

@@ -149,11 +149,21 @@ class GalleryV4UiTest {
         compose.onNodeWithTag("settings-layout-grid").performClick().assertIsSelected()
         compose.onNodeWithTag("columns-choice-1").performClick().assertIsSelected()
         assertArrangementPreview("Grid, 1 column, rounded corners")
-        // The list layout has no per-row choice.
+        // The list has one photo per row: the choice stays, greyed on 1, so the window keeps its size; the count chosen
+        // for grid and masonry comes back with them.
+        compose.onNodeWithTag("columns-choice-2").performClick()
+        val sheetTop = compose.onNodeWithTag("photo-layout-sheet").fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithTag("settings-layout-list").performClick()
-        compose.onNodeWithTag("columns-choice-1").assertDoesNotExist()
+        compose.onNodeWithTag("columns-choice-1").assertIsNotEnabled().assertIsSelected()
+        compose.onNodeWithTag("columns-choice-2").assertIsNotSelected()
+        compose.onNodeWithText("List: 1 per row").assertExists()
+        compose.onNodeWithText("Tip: the list shows each photo's date, size and whether it has a location.").assertExists()
         assertArrangementPreview("List, rounded corners")
+        compose.waitForIdle()
+        assertEquals(sheetTop, compose.onNodeWithTag("photo-layout-sheet").fetchSemanticsNode().boundsInRoot.top, 1f)
         compose.onNodeWithTag("settings-layout-grid").performClick()
+        compose.onNodeWithTag("columns-choice-2").assertIsEnabled().assertIsSelected()
+        compose.onNodeWithTag("columns-choice-1").performClick()
         androidx.test.espresso.Espresso.pressBack()
         assertGrid("Grid, 1 column")
     }

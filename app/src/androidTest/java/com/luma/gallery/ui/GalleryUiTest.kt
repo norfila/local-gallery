@@ -552,7 +552,7 @@ class GalleryUiTest {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("2 PHOTOS").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun anAlbumShowsAllPhotosVideosOrItsFoldersAndOpensAtAllAgain() {
+    @Test fun anAlbumShowsAllPhotosVideosOrItsFoldersAndOpensAtTheViewLastChosen() {
         compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performTouchInput { longClick() }
         compose.onNodeWithContentDescription("gallery-qa-coast.jpg").performClick()
         compose.onNodeWithContentDescription("Add selection to album").performClick()
@@ -595,7 +595,14 @@ class GalleryUiTest {
         compose.onNodeWithContentDescription("Back to folders").performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(qaFolder).fetchSemanticsNodes().isNotEmpty() }
 
-        // Closed and opened again, the album shows all its items.
+        // Closed and opened again, the album opens at the view last chosen in it, which is saved with the album.
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithText(albumName).performClick()
+        compose.onNodeWithTag("album-view-choice").assert(hasText("Folders"))
+        compose.waitUntil(10_000) { compose.onAllNodes(qaFolder).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { LibraryStore(context).use { store -> store.albums().single { it.name == albumName }.view == "FOLDERS" } }
+        compose.onNodeWithTag("album-view-choice").performClick()
+        compose.onNodeWithTag("album-view-all").performClick()
         androidx.test.espresso.Espresso.pressBack()
         compose.onNodeWithText(albumName).performClick()
         compose.onNodeWithTag("album-view-choice").assert(hasText("All items"))
@@ -623,6 +630,22 @@ class GalleryUiTest {
         compose.onNode(folder).assertIsOn()
         compose.waitUntil(10_000) { linkedKeys().any { it.endsWith("Pictures/Gallery QA/") } }
         capture("linked-folders")
+        // Back in the album, a photo the folder brings in stays when it is taken out: a note says why, leads to the
+        // folder links and is swiped away.
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("linked-folders-page"))).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performTouchInput { longClick() }
+        compose.onNodeWithTag("selection-remove").performClick()
+        // The note is a small window of its own, so it also shows above an open photo.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("1 photo stays in the album", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("gallery-note-action").assert(hasText("Linked folders"))
+        capture("album-linked-note")
+        compose.onNodeWithTag("gallery-note").performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("gallery-note").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").assertExists()
+        compose.onNodeWithContentDescription("Album options").performClick()
+        compose.onNodeWithText("Linked folders").performClick()
+        if (compose.onAllNodes(folder).fetchSemanticsNodes().isEmpty()) compose.onNodeWithContentDescription("Show the subfolders of Pictures").performClick()
         // The page stays open, and a second tap unlinks the folder again.
         compose.onNode(folder).performClick()
         compose.onNode(folder).assertIsOff()
@@ -696,6 +719,8 @@ class GalleryUiTest {
         val markedAfterRestart = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Album cover") and hasAnyAncestor(isDialog())
         compose.waitUntil(5_000) { compose.onAllNodes(markedAfterRestart and hasContentDescription("gallery-qa-coast.jpg")).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("Reset automatic cover").assertDoesNotExist()
+        // Both photos have stars, but while choosing a cover only the cover's label shows on them.
+        compose.onAllNodes(hasTestTag("tile-rating") and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertCountEquals(0)
         capture("album-cover-picker")
         compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
     }
@@ -816,6 +841,8 @@ class GalleryUiTest {
             syncNow()
             compose.waitUntil(15_000) { androidFavorite(images[1]) == true }
             waitThroughAndroidScreen(hasText("1 change synced with Android"))
+            // Once: the library's notes show above every page, so Settings must not show the same note again.
+            compose.onAllNodesWithText("1 change synced with Android").assertCountEquals(1)
             compose.waitUntil(10_000) { runCatching { syncRow().assert(hasText("Your favorite is marked in Android")) }.isSuccess }
             // With nothing to sync, the sheet only explains. (The snackbar sits over the bottom rows until it goes.)
             compose.waitUntil(10_000) { compose.onAllNodesWithText("1 change synced with Android").fetchSemanticsNodes().isEmpty() }

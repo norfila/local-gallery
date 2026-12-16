@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,35 +48,38 @@ internal fun PhotoLayoutDialog(
     onRoundedCorners: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Pinching changes columns, so the tip is only useful for grid and masonry.
-    ArrangementSheet(open, R.string.arrangement_title, "photo-layout-sheet", onDismiss, hint = R.string.arrangement_hint.takeIf { layout != PhotoLayout.LIST },
+    // Every row stays in every layout, so the window keeps its size and the layout buttons stay under the finger while
+    // comparing. Pinching changes columns, so the list gets a tip of its own.
+    ArrangementSheet(open, R.string.arrangement_title, "photo-layout-sheet", onDismiss,
+        hint = if (layout == PhotoLayout.LIST) R.string.arrangement_hint_list else R.string.arrangement_hint,
         preview = { PhotoArrangementPreview(columns, layout, roundedCorners, Modifier.padding(14.dp)) }) {
         LayoutChoiceRow(layout, onLayout, PhotoLayout.entries)
-        if (layout != PhotoLayout.LIST) {
-            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            ColumnChoiceRow(stringResource(R.string.settings_photos_per_row), columns, "columns-choice", onColumns)
-        }
+        HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        ColumnChoiceRow(stringResource(R.string.settings_photos_per_row), columns, "columns-choice", onColumns, enabled = layout != PhotoLayout.LIST)
         HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
         SwitchRow(stringResource(R.string.settings_rounded_corners), Icons.Outlined.RoundedCorner, roundedCorners,
             "arrangement-rounded-corners", onRoundedCorners)
     }
 }
 
-/** Folder counterpart: grid or list, folders per row and corner style (Masonry has no meaning for folders). */
+/**
+ * One arrangement for folders, albums and countries, opened from any of the three: grid or list, how many per row,
+ * corner style and whether the number of items shows (Masonry has no meaning for covers).
+ */
 @Composable
 internal fun FolderLayoutDialog(
     open: Boolean,
-    columns: Int,
-    layout: PhotoLayout,
-    roundedCorners: Boolean,
+    arrangement: CoverArrangement,
     onColumns: (Int) -> Unit,
     onLayout: (PhotoLayout) -> Unit,
     onRoundedCorners: (Boolean) -> Unit,
+    onShowCounts: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val (columns, layout, roundedCorners, showCounts) = arrangement
     ArrangementSheet(open, R.string.folder_arrangement_title, "folder-layout-sheet", onDismiss, hint = null,
-        preview = { FolderArrangementPreview(columns, layout, roundedCorners, Modifier.padding(14.dp)) }) {
-        FolderArrangementControls(columns, layout, roundedCorners, onColumns, onLayout, onRoundedCorners)
+        preview = { FolderArrangementPreview(columns, layout, roundedCorners, Modifier.padding(14.dp), showCounts) }) {
+        FolderArrangementControls(columns, layout, roundedCorners, showCounts, onColumns, onLayout, onRoundedCorners, onShowCounts)
     }
 }
 
@@ -84,18 +88,22 @@ internal fun FolderArrangementControls(
     columns: Int,
     layout: PhotoLayout,
     roundedCorners: Boolean,
+    showCounts: Boolean,
     onColumns: (Int) -> Unit,
     onLayout: (PhotoLayout) -> Unit,
     onRoundedCorners: (Boolean) -> Unit,
+    onShowCounts: (Boolean) -> Unit,
 ) {
     LayoutChoiceRow(layout, onLayout, PhotoLayout.folderChoices, tagPrefix = "folder-layout")
-    if (layout != PhotoLayout.LIST) {
-        HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        ColumnChoiceRow(stringResource(R.string.settings_folders_per_row), columns, "folder-columns-choice", onColumns, Icons.Outlined.FolderOpen)
-    }
+    // Kept, greyed, in the list, so the window keeps its size (see PhotoLayoutDialog).
+    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    ColumnChoiceRow(stringResource(R.string.settings_folders_per_row), columns, "folder-columns-choice", onColumns, Icons.Outlined.GridView,
+        enabled = layout != PhotoLayout.LIST)
     HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
     SwitchRow(stringResource(R.string.settings_rounded_folder_corners), Icons.Outlined.RoundedCorner, roundedCorners,
         "rounded-folder-corners", onRoundedCorners)
+    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    SwitchRow(stringResource(R.string.settings_show_counts), Icons.Outlined.Numbers, showCounts, "show-cover-counts", onShowCounts)
 }
 
 @Composable
@@ -144,23 +152,28 @@ internal fun LayoutChoiceRow(layout: PhotoLayout, onLayout: (PhotoLayout) -> Uni
     }
 }
 
-/** One tap per column count, instead of a dropdown. */
+/**
+ * One tap per column count, instead of a dropdown. Not [enabled] (the list, one per row), it stays greyed and marks 1;
+ * the chosen count comes back with grid or masonry.
+ */
 @Composable
-internal fun ColumnChoiceRow(label: String, columns: Int, tag: String, onColumns: (Int) -> Unit, icon: ImageVector = Icons.Outlined.ViewColumn) {
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun ColumnChoiceRow(label: String, columns: Int, tag: String, onColumns: (Int) -> Unit, icon: ImageVector = Icons.Outlined.ViewColumn,
+    enabled: Boolean = true) {
+    Column(Modifier.fillMaxWidth().alpha(if (enabled) 1f else .45f).padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(pluralStringResource(R.plurals.per_row, columns, columns), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (enabled) pluralStringResource(R.plurals.per_row, columns, columns) else stringResource(R.string.list_one_per_row),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth().padding(start = 29.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (1..6).forEach { count ->
-                val chosen = count == columns
+                val chosen = count == if (enabled) columns else 1
                 val description = pluralStringResource(R.plurals.per_row, count, count)
                 Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
                     .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-                    .selectable(chosen, role = Role.RadioButton, onClick = { onColumns(count) })
+                    .selectable(chosen, enabled = enabled, role = Role.RadioButton, onClick = { onColumns(count) })
                     .semantics { contentDescription = description }
                     .testTag("$tag-$count"), contentAlignment = Alignment.Center) {
                     Text("$count", style = MaterialTheme.typography.labelLarge,

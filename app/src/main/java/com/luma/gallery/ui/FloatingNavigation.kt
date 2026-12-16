@@ -25,7 +25,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,7 +63,7 @@ import androidx.compose.material.icons.outlined.BarChart
 enum class LibraryShortcut(@StringRes val labelRes: Int, val icon: ImageVector) {
     ALL(R.string.view_all_items, Icons.Outlined.GridView),
     PHOTOS(R.string.view_photos, Icons.Outlined.PhotoLibrary),
-    VIDEOS(R.string.view_videos, Icons.Outlined.Videocam),
+    VIDEOS(R.string.view_videos, Icons.Outlined.PlayCircle),
     FOLDERS(R.string.view_folders, Icons.Outlined.FolderOpen),
 }
 

@@ -75,12 +75,14 @@ internal fun GallerySettingsPage(
     photoAccess: Boolean,
     location: Boolean,
     allFilesAccess: Boolean,
-    snackbar: SnackbarHostState,
     onScan: () -> Unit,
     onPhotos: () -> Unit,
     onLocation: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // Its own notes, shown on the page. The library's notes show above every page by themselves, so sharing theirs
+    // would show each note twice.
+    val snackbar = remember { SnackbarHostState() }
     var info by rememberSaveable { mutableStateOf<SettingsInfo?>(null) }
     var privacyOpen by rememberSaveable { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
@@ -89,7 +91,7 @@ internal fun GallerySettingsPage(
     val noBrowser = stringResource(R.string.link_open_unavailable)
     // A phone without a browser has nothing to open the link with; say so instead of failing silently.
     fun openLink(url: String) {
-        runCatching { uriHandler.openUri(url) }.onFailure { scope.launch { snackbar.showSnackbar(noBrowser) } }
+        runCatching { uriHandler.openUri(url) }.onFailure { scope.launch { snackbar.showNote(noBrowser, icon = NoteIcons.Problem) } }
     }
     GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
         val view = LocalView.current
@@ -164,7 +166,7 @@ internal fun GallerySettingsPage(
                         SettingsFooterLink(stringResource(R.string.settings_privacy), Icons.Outlined.PrivacyTip, tag = "settings-privacy") { privacyOpen = true }
                     }
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).padding(16.dp))
+                GallerySnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
             }
         }
         if (privacyOpen) PrivacyPolicyPage { privacyOpen = false }
@@ -212,7 +214,7 @@ private fun FavoritesAndroidSyncSettings(model: GalleryViewModel, snackbar: Snac
         onApplied = model::recordAndroidMarks,
         onDone = { count ->
             syncing = false
-            scope.launch { snackbar.showSnackbar(resources.getQuantityString(R.plurals.favorites_synced_with_android, count, count)) }
+            scope.launch { snackbar.showNote(resources.getQuantityString(R.plurals.favorites_synced_with_android, count, count), icon = NoteIcons.Done) }
         },
         onStopped = { syncing = false },
     )

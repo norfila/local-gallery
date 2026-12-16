@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,34 +43,17 @@ internal fun moveOrigins(photos: List<Photo>): Map<String, List<Photo>> = photos
     .groupBy({ it.first }, { it.second })
 
 /**
- * A note with one action at the bottom of the screen, for a few seconds. It is its own small window, so it also
- * shows above an open photo (itself a window above the library, where a snackbar would be hidden). Touches beside
- * it and the Back button go to whatever is underneath.
+ * A note with one action at the bottom of the screen, for a few seconds, in the app's note design ([GalleryNote]). It is
+ * its own small window, so it also shows above an open photo (itself a window above the library). Touches beside it and
+ * the Back button go to whatever is underneath; a swipe puts it away.
  */
 @Composable
-internal fun ActionNote(message: String, action: String, onAction: () -> Unit, onDismiss: () -> Unit, seconds: Int = 7, bottom: Dp = 100.dp) {
+internal fun ActionNote(message: String, action: String, onAction: () -> Unit, onDismiss: () -> Unit, seconds: Int = 7, bottom: Dp = 100.dp,
+    icon: ImageVector = Icons.AutoMirrored.Outlined.DriveFileMove) {
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(message) { delay(seconds * 1000L); currentOnDismiss() }
-    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect {
-            window?.apply {
-                setGravity(Gravity.BOTTOM)
-                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-            }
-        }
-        Surface(Modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = bottom).widthIn(max = 520.dp).testTag("action-note"),
-            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 6.dp) {
-            Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(message, Modifier.weight(1f, fill = false).padding(vertical = 14.dp), color = MaterialTheme.colorScheme.inverseOnSurface,
-                    style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = onAction, modifier = Modifier.testTag("action-note-action")) {
-                    Text(action, color = MaterialTheme.colorScheme.inversePrimary)
-                }
-            }
-        }
+    NoteWindow(bottom, onDismiss) {
+        Box(Modifier.testTag("action-note")) { GalleryNote(message, icon = icon, action = action, onAction = onAction, onDismiss = onDismiss) }
     }
 }
 

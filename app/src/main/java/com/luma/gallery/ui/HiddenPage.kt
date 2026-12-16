@@ -64,7 +64,7 @@ internal fun rememberHiddenAccessActions(model: GalleryViewModel, snackbar: Snac
                 model.addHiddenMediaFolder(uri.toString())
                 revision++
             } catch (_: SecurityException) {
-                scope.launch { snackbar.showSnackbar(resources.getString(R.string.hidden_folder_not_saved)) }
+                scope.launch { snackbar.showNote(resources.getString(R.string.hidden_folder_not_saved), icon = NoteIcons.Problem) }
             }
         }
     }
@@ -73,12 +73,12 @@ internal fun rememberHiddenAccessActions(model: GalleryViewModel, snackbar: Snac
             try {
                 picker.launch(initial)
             } catch (_: ActivityNotFoundException) {
-                scope.launch { snackbar.showSnackbar(resources.getString(R.string.hidden_picker_unavailable)) }
+                scope.launch { snackbar.showNote(resources.getString(R.string.hidden_picker_unavailable), icon = NoteIcons.Problem) }
             }
         },
         openAllFilesSettings = {
             val opened = AllFilesAccess.settingsIntents(context).any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
-            if (!opened) scope.launch { snackbar.showSnackbar(resources.getString(R.string.hidden_all_files_unavailable)) }
+            if (!opened) scope.launch { snackbar.showNote(resources.getString(R.string.hidden_all_files_unavailable), icon = NoteIcons.Problem) }
         },
         revision = revision,
     )
@@ -160,7 +160,7 @@ internal fun HiddenAccessSheet(open: Boolean, model: GalleryViewModel, allFilesA
                     Column(Modifier.fillMaxWidth()) { HiddenMediaAccess(model, allFilesAccess, actions) }
                 }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+            GallerySnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
         }
     }
 }

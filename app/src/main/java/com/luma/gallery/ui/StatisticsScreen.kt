@@ -187,8 +187,6 @@ fun StatisticsScreen(
                         Icon(Icons.Outlined.Tune, stringResource(R.string.stats_choose_sections), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(stringResource(R.string.stats_subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         val current = stats

@@ -22,6 +22,8 @@
     <!-- Photo arrangement -->
     <string name="arrangement_title">Photo arrangement</string>
     <string name="arrangement_hint">Tip: pinch or spread two fingers on your photos to change the number of columns.</string>
+    <string name="arrangement_hint_list">Tip: the list shows each photo\'s date, size and whether it has a location.</string>
+    <string name="list_one_per_row">List: 1 per row</string>
     <string name="layout_grid">Grid</string>
     <string name="layout_masonry">Masonry</string>
     <string name="arrangement_state">%1$s, %2$s, %3$s</string>
@@ -79,6 +81,7 @@
     <string name="bin_delete_forever">Delete forever</string>
     <string name="bin_empty_title">The bin is empty.</string>
     <string name="bin_empty_message">Deleted photos and videos stay here for 30 days before Android removes them.</string>
+    <string name="bin_delete_forever_confirm_title">Delete forever?</string>
     <string name="bin_empty_confirm_title">Empty the bin?</string>
     <plurals name="bin_empty_confirm_message">
         <item quantity="one">%d item will be deleted forever.</item>
@@ -254,7 +257,6 @@
     <string name="nav_places">Map</string>
     <string name="nav_countries">Countries</string>
     <string name="nav_statistics">Statistics</string>
-    <string name="stats_subtitle">Worked out on your phone from your photos and videos.</string>
     <string name="stats_counting_countries">Counting countries…</string>
     <string name="stats_reading">Details read for %1$s of %2$s items. Cameras, ratings and places fill in as reading continues.</string>
     <string name="stats_section_overview">Overview</string>
@@ -360,8 +362,8 @@
     <string name="move_mixed_note">Movies folders are left out: Android keeps no photos there.</string>
     <string name="external_album_title">Open from your library</string>
     <string name="external_album_message">This photo was shared with temporary access. Open it from your device library to keep a lasting album link.</string>
-    <string name="external_unsupported">Gallery can open photos and videos shared by another app using a content URI.</string>
-    <string name="external_unreadable">This photo or video could not be opened. Its app may need to grant access.</string>
+    <string name="external_unsupported">Gallery can\'t open this file. Share it from the other app as a photo or video.</string>
+    <string name="external_unreadable">This photo or video couldn\'t be opened. The other app didn\'t give Gallery access to it.</string>
     <string name="storage_internal_path">Internal storage · %s</string>
 
     <!-- Albums -->
@@ -375,7 +377,15 @@
     <string name="album_view_show_all">Show all items</string>
     <string name="album_view_choose">Choose what this album shows</string>
     <string name="album_options">Album options</string>
-    <string name="album_linked_photos_stay">Photos from linked folders stay in this album. Remove their folder links to exclude them.</string>
+    <plurals name="album_linked_photos_stay">
+        <item quantity="one">It comes from a linked folder. Unlink the folder to take it out.</item>
+        <item quantity="other">They come from linked folders. Unlink a folder to take its photos out.</item>
+    </plurals>
+    <plurals name="album_linked_photos_stay_title">
+        <item quantity="one">%d photo stays in the album</item>
+        <item quantity="other">%d photos stay in the album</item>
+    </plurals>
+    <string name="note_dismiss">Dismiss</string>
     <string name="album_remove_links">Remove direct photo links from album</string>
     <string name="album_new_title">A new collection</string>
     <string name="album_create">Create album</string>
@@ -413,7 +423,7 @@
     <string name="cover_title">Album cover</string>
     <string name="cover_empty_title">Add photos first</string>
     <string name="cover_empty_message">Your album\'s photos will be available here as thumbnails.</string>
-    <string name="widget_pin_manually">Choose Gallery album %s in your launcher\'s widget picker.</string>
+    <string name="widget_pin_manually">Touch and hold your home screen, tap Widgets and choose Gallery album %s.</string>
 
     <!-- Errors -->
     <string name="error_saved_data">Saved albums and ratings couldn\'t be loaded.</string>
@@ -472,7 +482,7 @@
     <string name="navigation_size_large">Large</string>
     <string name="settings_rotate_viewer_only">Rotate only when viewing photos</string>
     <string name="settings_rotate_viewer_only_subtitle">The library stays upright; photos, the editor and the full-screen map turn with the phone.</string>
-    <string name="settings_folders_per_row">Folders per row</string>
+    <string name="settings_folders_per_row">Per row</string>
     <string name="settings_scan">Scan library</string>
     <string name="settings_scan_subtitle">Photos, videos and metadata</string>
     <string name="settings_media_access">Media access</string>
@@ -647,17 +657,16 @@
     <string name="widget_cover_description">Album cover</string>
     <string name="widget_configure_heading">Album widget</string>
     <string name="widget_configure_message">Choose the album to show on your home screen.</string>
+    <string name="widget_show_name">Show album name</string>
     <string name="widget_configure_failed">Albums could not be loaded. Open Gallery and try again.</string>
     <string name="widget_configure_empty">Create an album in Gallery first, then come back here.</string>
     <string name="widget_configure_open_gallery">Open Gallery</string>
 
     <!-- Countries -->
     <string name="countries_all">All countries</string>
-    <string name="countries_subtitle">Your photos, grouped by where you took them.</string>
     <string name="countries_permission_message">Gallery needs access to the GPS metadata saved in your photos to group them by country. Coordinates stay on your device.</string>
     <string name="countries_empty_title">No photos to group</string>
     <string name="countries_empty_message">Photos with saved GPS metadata will appear here by country.</string>
-    <string name="countries_offline_note">Works offline · islands and coasts included</string>
     <string name="countries_no_location">No location</string>
     <string name="countries_not_scanned">Not scanned yet</string>
     <string name="countries_unmatched">Unmatched GPS</string>
@@ -869,9 +878,10 @@
     <!-- Lists, folder arrangement and info -->
     <string name="layout_list">List</string>
     <string name="arrangement_list_state">%1$s, %2$s</string>
-    <string name="folder_arrangement_title">Folder arrangement</string>
-    <string name="folder_arrangement_preview_description">Folder preview: %1$s</string>
-    <string name="settings_rounded_folder_corners">Rounded folder corners</string>
+    <string name="folder_arrangement_title">Folders, albums and countries</string>
+    <string name="folder_arrangement_preview_description">Preview: %1$s</string>
+    <string name="settings_rounded_folder_corners">Rounded corners</string>
+    <string name="settings_show_counts">Show number of items</string>
     <string name="folder_info">Folder information</string>
     <string name="folder_info_location">Location</string>
     <string name="folder_info_contents">Contents</string>

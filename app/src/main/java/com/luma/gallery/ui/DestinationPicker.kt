@@ -97,9 +97,9 @@ internal fun AlbumDestinationPage(albums: List<Album>, photos: List<Photo>, coun
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item(key = "new") {
-                NewDestinationTile(stringResource(R.string.album_create_new), 1.03f, 22, modifier = Modifier.testTag("album-destination-new")) { creating = true }
+                NewDestinationTile(stringResource(R.string.album_create_new), 1f, 16, labelInset = 2.dp, modifier = Modifier.testTag("album-destination-new")) { creating = true }
             }
-            items(albums, key = { it.id }) { album -> AlbumTile(album, photos, Modifier.testTag("album-destination-${album.id}")) { onChoose(album) } }
+            items(albums, key = { it.id }) { album -> AlbumTile(album, photos, tag = "album-destination-${album.id}") { onChoose(album) } }
         }
     }
     if (creating) AlbumNameDialog(stringResource(R.string.album_new_title), stringResource(R.string.album_create_and_add),

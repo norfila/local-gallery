@@ -33,18 +33,21 @@ class CountriesUiTest {
             photo(2, "Vienna.jpg", 48.2082, 16.3738, Color.rgb(185, 154, 118)),
             photo(3, "California.jpg", 37.7749, -122.4194, Color.rgb(147, 156, 116)),
         )
-        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { CountriesScreen(photos, true, {}, { opened.set(it.uri) }) } }
+        val arrangement = mutableStateOf(CoverArrangement())
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { CountriesScreen(photos, true, {}, { opened.set(it.uri) }, arrangement = arrangement.value) } }
         compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("country-DE")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("country-AT").assertHasClickAction()
         compose.onNodeWithTag("country-DE").assertHasClickAction()
         compose.onNodeWithTag("country-US").assertHasClickAction()
         capture("countries-light")
-        // The photo count sits in a badge on the picture; there is no count line under the name.
+        // The number of photos sits under the name, as a plain number, and can be switched off.
         listOf("AT", "DE", "US").forEach { country ->
-            compose.onNode(androidx.compose.ui.test.hasText("1") and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("country-count-$country")),
+            compose.onNode(androidx.compose.ui.test.hasText("1") and androidx.compose.ui.test.hasTestTag("country-count-$country"),
                 useUnmergedTree = true).assertExists()
         }
         compose.onAllNodesWithText("1 photo").assertCountEquals(0)
+        compose.runOnIdle { arrangement.value = CoverArrangement(showCounts = false) }
+        compose.onNodeWithTag("country-count-DE", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("country-DE").performClick()
         compose.onNodeWithText("Germany").assertExists()
         compose.onNodeWithText("Austria").assertDoesNotExist()

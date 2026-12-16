@@ -1,5 +1,6 @@
 package com.luma.gallery.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,8 +28,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -63,7 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CountriesScreen(
+internal fun CountriesScreen(
     photos: List<Photo>,
     hasLocationPermission: Boolean,
     onRequestLocation: () -> Unit,
@@ -79,6 +80,9 @@ fun CountriesScreen(
     bottomContentPadding: Dp = 24.dp,
     /** A country to open straight away, for example from the statistics page. */
     initialCountry: String? = null,
+    /** How the countries are laid out, shared with folders and albums; [onArrange] opens that choice. */
+    arrangement: CoverArrangement = CoverArrangement(),
+    onArrange: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current.applicationContext
     val resources = LocalResources.current
@@ -127,9 +131,14 @@ fun CountriesScreen(
                 onColumnsChange = onColumnsChange, bottomContentPadding = bottomContentPadding)
         } else {
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 10.dp)) {
-                Text(stringResource(R.string.nav_countries), style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.countries_subtitle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.nav_countries), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                    if (onArrange != null && hasLocationPermission && !groups.isNullOrEmpty()) IconButton(onClick = onArrange,
+                        modifier = Modifier.offset(x = 12.dp).testTag("countries-arrangement-button")) {
+                        Icon(Icons.Outlined.DashboardCustomize, stringResource(R.string.folder_arrangement_title), Modifier.size(19.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             when {
                 !hasLocationPermission -> EmptyState(
@@ -144,48 +153,17 @@ fun CountriesScreen(
                 }
                 photos.isEmpty() -> EmptyState(Icons.Outlined.Public, stringResource(R.string.countries_empty_title), stringResource(R.string.countries_empty_message))
                 else -> {
-                    Text(
-                        stringResource(R.string.countries_offline_note),
-                        Modifier.padding(start = 22.dp, end = 22.dp, bottom = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(150.dp),
-                        modifier = Modifier.weight(1f).testTag("countries-grid"),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomContentPadding),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        items(groups.orEmpty(), key = { it.key }) { group ->
-                            CountryTile(group, onClick = { selectedKey = group.key })
-                        }
-                    }
+                    CoverCollection(groups.orEmpty(), key = { it.key }, arrangement, stringResource(R.string.nav_countries),
+                        entry = { group ->
+                            CoverEntry("country-${group.key}", group.title, group.photos.first(), group.photos.size,
+                                pluralStringResource(R.plurals.item_count, group.photos.size, group.photos.size), countTag = "country-count-${group.key}")
+                        },
+                        onOpen = { selectedKey = it.key }, modifier = Modifier.weight(1f), testTag = "countries-grid", top = 12.dp,
+                        bottomContentPadding = bottomContentPadding)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun CountryTile(group: CountryPhotoGroup, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).testTag("country-${group.key}")) {
-        Box(Modifier.fillMaxWidth().aspectRatio(.9f).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            // A thumbnail at the tile's size, as in the grid; the original would be decoded in full for every country.
-            AsyncImage(rememberThumbnailRequest(group.photos.first()), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Surface(Modifier.align(Alignment.BottomStart).padding(9.dp).testTag("country-count-${group.key}"),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = .94f), shape = RoundedCornerShape(11.dp)) {
-                Row(Modifier.padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (group.kind == CountryGroupKind.COUNTRY) Icons.Outlined.Flag else Icons.Outlined.LocationOff, null,
-                        Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
-                    Text("${group.photos.size}", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-        // Inset from the tile's rounded corners so long names wrap instead of being clipped.
-        Text(group.title, Modifier.padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 10.dp), style = MaterialTheme.typography.titleMedium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 1)
-    }
-}
 
