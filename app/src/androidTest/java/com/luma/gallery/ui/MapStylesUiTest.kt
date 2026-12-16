@@ -425,8 +425,11 @@ class MapStylesUiTest {
     }
 
     @Test fun aPlaceOpensItsOwnPhotosAndStaysOpenBeneathTheViewer() {
-        // Thirty photos in one spot: one bubble, more than the place's sheet shows at once.
-        val place = (1..30).map {
+        // Thirty photos in one spot: one bubble, more than the place's sheet shows at once. A tablet's sheet shows
+        // more in a row, so it gets ninety, or the last would be laid out from the start.
+        val tablet = context.resources.configuration.smallestScreenWidthDp >= 600
+        val count = if (tablet) 90 else 30
+        val place = (1..count).map {
             photo.copy(id = it.toLong(), uri = "content://com.luma.gallery.test/map-place/$it", name = "place-$it.jpg")
         }
         val opened = AtomicReference<Pair<Photo, List<Photo>>?>(null)
@@ -439,7 +442,7 @@ class MapStylesUiTest {
         }
         awaitRenderedMap()
         compose.onNodeWithTag("photo-map").performTouchInput { click(center) }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("30 photos around this location").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("$count photos around this location").fetchSemanticsNodes().isNotEmpty() }
 
         compose.onAllNodesWithContentDescription("place-", substring = true).onFirst().performClick()
         compose.waitUntil(5_000) { opened.get() != null }
@@ -465,7 +468,7 @@ class MapStylesUiTest {
         compose.runOnIdle { viewing.value = last.uri }
         compose.onNodeWithContentDescription(last.name).assertIsDisplayed()
         compose.runOnIdle { viewing.value = null }
-        compose.onNodeWithText("30 photos around this location").assertIsDisplayed()
+        compose.onNodeWithText("$count photos around this location").assertIsDisplayed()
         compose.onNodeWithContentDescription(last.name).assertIsDisplayed()
     }
 

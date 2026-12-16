@@ -844,8 +844,10 @@ class GalleryUiTest {
             // Once: the library's notes show above every page, so Settings must not show the same note again.
             compose.onAllNodesWithText("1 change synced with Android").assertCountEquals(1)
             compose.waitUntil(10_000) { runCatching { syncRow().assert(hasText("Your favorite is marked in Android")) }.isSuccess }
-            // With nothing to sync, the sheet only explains. (The snackbar sits over the bottom rows until it goes.)
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("1 change synced with Android").fetchSemanticsNodes().isEmpty() }
+            // With nothing to sync, the sheet only explains. The note sits over the bottom rows, so it is swiped away
+            // first: its own 4 s run on the test's clock, which falls behind real time on a busy emulator.
+            compose.onNodeWithTag("gallery-note").performTouchInput { swipeLeft() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("1 change synced with Android").fetchSemanticsNodes().isEmpty() }
             syncRow().performClick()
             compose.onNodeWithText("Nothing to sync: your favorite is marked in Android.").assertExists()
             compose.onAllNodesWithTag("settings-favorites-sync-now").assertCountEquals(0)

@@ -57,7 +57,7 @@ class MapBubbleMotionTest {
         zoomTo(11.3)
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
         compose.mainClock.advanceTimeBy(BubbleSplitMillis / 2L)
-        val apart = await("two bubbles under way from the one that split") { seen ->
+        val apart = awaitSettled("two bubbles under way from the one that split") { seen ->
             seen.size == 2 && seen.all { it.clear == 1f && it.size > .6f && it.size < 1f }
         }
         assertEquals(setOf("3", "2"), apart.map { it.label }.toSet())
@@ -75,7 +75,7 @@ class MapBubbleMotionTest {
         zoomTo(10.7)
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
         compose.mainClock.advanceTimeBy(BubbleMergeMillis / 2L)
-        val together = await("two bubbles under way to the one taking them in") { seen ->
+        val together = awaitSettled("two bubbles under way to the one taking them in") { seen ->
             seen.size == 2 && seen.all { it.clear == 1f && it.size > .6f && it.size < 1f }
         }
         assertEquals(setOf("3", "2"), together.map { it.label }.toSet())
@@ -94,17 +94,17 @@ class MapBubbleMotionTest {
         zoomTo(10.5)
         await("one bubble of five") { it.size == 1 && it[0].label == "5" && it[0].size == 1f }
         zoomTo(11.3)
-        // Watched closely for a second and a half: never a bubble under way.
+        // Watched closely for a second and a half and at least 30 frames (480 ms of the test's clock, well past a
+        // split's 280 ms): never a bubble under way. A slow emulator takes fewer looks in the time, so the frames count.
         val until = SystemClock.uptimeMillis() + 1_500
         var looks = 0
-        while (SystemClock.uptimeMillis() < until) {
+        while (SystemClock.uptimeMillis() < until || looks < 30) {
             val seen = bubblesOnTheMap()
             assertTrue("A bubble under way: ${seen.map { "${it.label} size ${it.size} clear ${it.clear}" }}", seen.all { it.size == 1f && it.clear == 1f })
             looks++
             compose.mainClock.advanceTimeByFrame()
             SystemClock.sleep(10)
         }
-        assertTrue("Looked only $looks times", looks > 20)
         val split = await("two bubbles") { it.size == 2 }
         assertEquals(setOf("3", "2"), split.map { it.label }.toSet())
     }
@@ -170,6 +170,23 @@ class MapBubbleMotionTest {
             seen = bubblesOnTheMap()
         }
         return seen
+    }
+
+    /**
+     * Like [await], for a moment the test's clock is held at: the map draws a little behind the clock, so the first
+     * drawing that passes can be one from just before. Waits until two looks a moment apart show the same bubbles.
+     */
+    private fun awaitSettled(what: String, wanted: (List<Seen>) -> Boolean): List<Seen> {
+        fun key(seen: List<Seen>) = seen.map { "${it.label} ${it.size} ${it.clear} ${it.longitude}" }.sorted()
+        val until = SystemClock.uptimeMillis() + 10_000
+        var seen = await(what, wanted)
+        while (true) {
+            SystemClock.sleep(300)
+            val again = bubblesOnTheMap()
+            if (key(again) == key(seen) && wanted(seen)) return seen
+            if (SystemClock.uptimeMillis() > until) return again
+            seen = again
+        }
     }
 
     private fun resumedMapView(): MapView {
