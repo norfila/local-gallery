@@ -1,5 +1,17 @@
 package com.luma.gallery.ui
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.animation.core.AnimationSpec
 import androidx.activity.compose.BackHandler
@@ -18,15 +30,11 @@ import androidx.compose.ui.unit.lerp
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.MotionEvent
-import android.view.TextureView
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import androidx.compose.foundation.background
@@ -42,7 +50,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -61,7 +68,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
-import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.ZoomOutMap
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -88,9 +94,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -106,16 +109,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.PrivacyTip
 import com.luma.gallery.R
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -127,11 +127,9 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -305,57 +303,23 @@ private fun OnlineMap(
     var creditsFold by remember { mutableStateOf(true) }
     // The map type button, grown into its card of map types.
     var mapMenuOpen by remember { mutableStateOf(false) }
-    // The map draws itself afresh when it moves between the card and the full screen, and is empty until it has. A
-    // picture of it, taken as the move begins, stands in: under the map in the place it leaves and in the one it comes
-    // to ([still], until the map has drawn itself there), and in the card on the page behind while the map is maximized
-    // ([cardStill]).
-    var still by remember { mutableStateOf<Bitmap?>(null) }
-    var cardStill by remember { mutableStateOf<Bitmap?>(null) }
-    val switchScope = rememberCoroutineScope()
-    val switching = remember { arrayOfNulls<Job>(1) }
-
     val mapView = remember(context) {
         MapLibre.getInstance(context)
         // A TextureView composes with AndroidView clipping and captures with the rest of the UI.
         MapView(context, MapLibreMapOptions().textureMode(true)).apply { onCreate(Bundle()) }
     }
 
+    // Full screen is not a move: the map lies at the size of the whole window where its card is and is seen only
+    // through the card, and full screen widens what is seen to the window's edges ([fullness], 0 the card, 1 the whole
+    // window). The map stays where it is meanwhile, so it neither draws itself afresh nor shows its bubbles twice.
+    var cardPlace by remember { mutableStateOf<MapCardPlace?>(null) }
+    val fullness by animateFloatAsState(if (maximized) 1f else 0f, mapGrowMotion(animations, maximized), label = "map full screen")
     fun showMaximized(full: Boolean) {
-        if (full == maximized || switching[0]?.isActive == true) return
-        switching[0] = switchScope.launch {
-            val picture = (mapView.renderView as? TextureView)?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }?.bitmap
-            still = picture
-            if (full) cardStill = picture
-            // The place the map leaves is drawn once with the picture under the map before the map is taken out of it:
-            // a window that is going keeps what it showed last.
-            if (picture != null) repeat(2) { withFrameNanos { } }
-            maximized = full
-            if (!full) cardStill = null
-        }
+        if (full == maximized) return
+        mapMenuOpen = false
+        maximized = full
     }
-    // The picture goes once the map has drawn itself at its new size, and after a while in any case.
-    DisposableEffect(maximized) {
-        val shown = still
-        val main = Handler(Looper.getMainLooper())
-        val drop = Runnable { if (still === shown) still = null }
-        var drawn: MapView.OnDidFinishRenderingFrameListener? = null
-        if (shown != null) {
-            drawn = MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
-                val view = mapView.renderView
-                if (view.width != shown.width || view.height != shown.height) {
-                    // Only this one frame is waited for; the map draws many while its bubbles move.
-                    drawn?.let(mapView::removeOnDidFinishRenderingFrameListener)
-                    main.postDelayed(drop, MapStillAfterDrawnMillis)
-                }
-            }
-            mapView.addOnDidFinishRenderingFrameListener(drawn)
-            main.postDelayed(drop, MapStillAtMostMillis)
-        }
-        onDispose {
-            drawn?.let(mapView::removeOnDidFinishRenderingFrameListener)
-            main.removeCallbacks(drop)
-        }
-    }
+    BackHandler(enabled = maximized) { showMaximized(false) }
 
     // Compose can enter a screen after ON_RESUME, so synchronize current state as well as events.
     // Disposal also covers switching tabs while the enclosing activity remains resumed.
@@ -561,7 +525,7 @@ private fun OnlineMap(
     LaunchedEffect(style, locatedPhotos) {
         if (style != null && !hasFramedPhotos && locatedPhotos.isNotEmpty()) {
             map?.let {
-                fitPhotoLocations(it, locatedPhotos, density, animate = false)
+                fitPhotoLocations(it, locatedPhotos, density, cardPlace?.hidden(fullness), animate = false)
                 bubbleSteps.value = bubbleSteps.value.copy(level = bubbleLevelAt(it.zoom))
             }
             hasFramedPhotos = true
@@ -616,21 +580,28 @@ private fun OnlineMap(
         }
     }
 
-    // Keep the native view and its lifecycle above both hosts. Moving it into a dialog
-    // expands the viewport without reloading the style, resetting the camera, or
-    // creating a second map behind the full-screen window.
     // Embedded, the map is a card inside the already inset library; only full screen reaches under the system bars.
     val safeDrawing = WindowInsets.safeDrawing
     val composeDensity = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val insetTop = if (maximized) safeDrawing.getTop(composeDensity) else 0
-    val insetLeft = if (maximized) safeDrawing.getLeft(composeDensity, layoutDirection) else 0
-    val insetRight = if (maximized) safeDrawing.getRight(composeDensity, layoutDirection) else 0
+    val insetTop = safeDrawing.getTop(composeDensity)
+    val insetLeft = safeDrawing.getLeft(composeDensity, layoutDirection)
+    val insetRight = safeDrawing.getRight(composeDensity, layoutDirection)
+    // The map's middle, and what "show all" fits, is the middle of what is seen: around the card the map keeps that much
+    // room, which shrinks to nothing as the map widens to full screen, so the view glides along with the edges.
+    LaunchedEffect(map) {
+        val readyMap = map ?: return@LaunchedEffect
+        snapshotFlow { cardPlace?.hidden(fullness) }.collect { hidden ->
+            if (hidden != null) readyMap.moveCamera(CameraUpdateFactory.paddingTo(hidden[0], hidden[1], hidden[2], hidden[3]))
+        }
+    }
     // The compass (shown once the map is turned) sits below the buttons at the top, centred on them.
-    LaunchedEffect(map, insetTop, insetLeft, insetRight) {
+    LaunchedEffect(map, maximized, cardPlace, insetTop, insetLeft, insetRight) {
         val side = ((MapButtonInset + (MapButtonSize - MapCompassSize) / 2).value * density).roundToInt()
         val top = ((MapButtonInset + MapButtonSize * 2 + MapButtonGap + 10.dp).value * density).roundToInt()
-        map?.uiSettings?.setCompassMargins(insetLeft + side, insetTop + top, insetRight + side, 0)
+        val around = if (maximized) intArrayOf(insetLeft, insetTop, insetRight, 0)
+            else cardPlace?.hidden(0f)?.map { it.roundToInt() }?.toIntArray() ?: IntArray(4)
+        map?.uiSettings?.setCompassMargins(around[0] + side, around[1] + top, around[2] + side, 0)
     }
     // The question before loading already explained the map; the shield button reopens it and turns the map off.
     var privacyNoteVisible by remember { mutableStateOf(false) }
@@ -651,36 +622,64 @@ private fun OnlineMap(
         loading -> R.string.map_loading_state
         else -> R.string.map_ready
     })
-    // [full]: over the whole screen, or else as the card. [live]: with the map itself, or else only its picture, as the
-    // card on the page behind the maximized map.
-    val mapContent: @Composable (Boolean, Boolean) -> Unit = { full, live ->
-        val edgeInsets = if (full) Modifier.windowInsetsPadding(safeDrawing) else Modifier
-        // Embedded, the map is a rounded card like the other tiles; full screen it reaches the edges.
-        Box((if (full) Modifier.fillMaxSize() else modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)))
-            .background(MaterialTheme.colorScheme.background).then(if (live) Modifier.testTag("photo-map").semantics {
-            contentDescription = mapDescription
-            stateDescription = mapState
-        } else Modifier.clearAndSetSemantics { })) {
-            (if (live) still else cardStill)?.let { MapStill(it) }
-            if (live) AndroidView(factory = {
+    // The card on the page holds the map's place; the map itself lies over the whole window, laid out once at the
+    // window's size, and is seen through the part that [fullness] opens: the card, then more of the window, with the
+    // card's rounded corners straightening. Touches outside that part pass to the page, as the clip takes them too.
+    Box(modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+        val origin = coordinates.positionInRoot()
+        cardPlace = MapCardPlace(origin.x, origin.y, coordinates.size.width.toFloat(), coordinates.size.height.toFloat(),
+            coordinates.findRootCoordinates().size.width.toFloat(), coordinates.findRootCoordinates().size.height.toFloat())
+    }) {
+        val place = cardPlace
+        val cardCorner = with(composeDensity) { MapCardCorner.toPx() }
+        Box(Modifier
+            .layout { measurable, constraints ->
+                val width = place?.windowWidth?.roundToInt() ?: constraints.maxWidth
+                val height = place?.windowHeight?.roundToInt() ?: constraints.maxHeight
+                val placeable = measurable.measure(Constraints.fixed(width, height))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.place(-(place?.left?.roundToInt() ?: 0), -(place?.top?.roundToInt() ?: 0))
+                }
+            }
+            .graphicsLayer {
+                val seen = place?.seen(fullness) ?: Rect(0f, 0f, size.width, size.height)
+                shape = SeenPart(seen, androidx.compose.ui.util.lerp(cardCorner, 0f, fullness))
+                clip = true
+            }
+            .background(MaterialTheme.colorScheme.background)) {
+            AndroidView(factory = {
                 (mapView.parent as? ViewGroup)?.removeView(mapView)
                 mapView
             }, modifier = Modifier.fillMaxSize())
-    
+            // The map's own buttons, laid out over the part that is seen; full screen they keep clear of the system bars.
+            val edges = with(composeDensity) {
+                PaddingValues(start = (insetLeft * fullness).toDp(), top = (insetTop * fullness).toDp(),
+                    end = (insetRight * fullness).toDp(), bottom = (safeDrawing.getBottom(this) * fullness).toDp())
+            }
+            Box(Modifier
+                .layout { measurable, constraints ->
+                    val seen = place?.seen(fullness) ?: Rect(0f, 0f, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+                    val placeable = measurable.measure(Constraints.fixed(seen.width.roundToInt(), seen.height.roundToInt()))
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(seen.left.roundToInt(), seen.top.roundToInt()) }
+                }
+                .then(if (maximized) Modifier.testTag("full-screen-map") else Modifier)) {
+            Box(Modifier.fillMaxSize().testTag("photo-map").semantics {
+                contentDescription = mapDescription
+                stateDescription = mapState
+            }) {
             // The map's own buttons float on it, as on other maps: full screen and the map's kind at the top, showing all
             // photos at the bottom. Nothing takes a strip of the map for itself.
-            Column(Modifier.align(Alignment.TopEnd).then(edgeInsets).padding(MapButtonInset),
+            Column(Modifier.align(Alignment.TopEnd).padding(edges).padding(MapButtonInset),
                 verticalArrangement = Arrangement.spacedBy(MapButtonGap), horizontalAlignment = Alignment.End) {
-                MapButton(if (full) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                    stringResource(if (full) R.string.map_restore else R.string.map_maximize), "map-maximize") { showMaximized(!full) }
-                // Only one of the two maps (card or full screen) is live and opens the choice.
-                MapKindChoice(open = live && mapMenuOpen, onOpenChange = { if (live) mapMenuOpen = it }, selected = selectedMapStyle,
+                MapButton(if (maximized) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                    stringResource(if (maximized) R.string.map_restore else R.string.map_maximize), "map-maximize") { showMaximized(!maximized) }
+                MapKindChoice(open = mapMenuOpen, onOpenChange = { mapMenuOpen = it }, selected = selectedMapStyle,
                     onSelect = { option ->
                         selectedMapStyle = option
                         mapPreferences.edit().putString("basemap", option.name).apply()
                     })
             }
-            if (loading && error == null) Surface(Modifier.align(Alignment.TopStart).then(edgeInsets).padding(MapButtonInset)
+            if (loading && error == null) Surface(Modifier.align(Alignment.TopStart).padding(edges).padding(MapButtonInset)
                 .size(36.dp).semantics { contentDescription = loadingLabel }, shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f), shadowElevation = 2.dp) {
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
@@ -688,7 +687,7 @@ private fun OnlineMap(
 
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .then(edgeInsets).padding(MapButtonInset),
+                    .padding(edges).padding(MapButtonInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -744,24 +743,13 @@ private fun OnlineMap(
                     // How many photos the map holds is said here for TalkBack; on screen the bubbles show it.
                     MapButton(Icons.Outlined.ZoomOutMap, pluralStringResource(R.plurals.map_fit_all, locatedPhotos.size, locatedPhotos.size),
                         "map-fit", enabled = map != null && locatedPhotos.isNotEmpty()) {
-                        map?.let { fitPhotoLocations(it, locatedPhotos, density) }
+                        map?.let { fitPhotoLocations(it, locatedPhotos, density, cardPlace?.hidden(fullness)) }
                     }
                 }
             }
+            }
+            }
         }
-    }
-    if (maximized) {
-        // The page behind keeps its card, with the map's picture, while the full-screen map grows in over it.
-        mapContent(false, false)
-        GalleryDialog(
-            onDismissRequest = { showMaximized(false) },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            grow = true,
-        ) {
-            Box(Modifier.fillMaxSize().testTag("full-screen-map")) { mapContent(true, true) }
-        }
-    } else {
-        mapContent(false, true)
     }
 
     val selectedPhotos = selectedUris.mapNotNull { currentPhotos[it] }
@@ -972,9 +960,11 @@ private fun MapCredits(open: Boolean, mapStyle: GalleryMapStyle, onOpen: () -> U
     val progress by animateFloatAsState(if (open) 1f else 0f, label = "map credits", animationSpec = mapCardMotion(LocalAnimations.current, open))
     val showLabel = stringResource(R.string.map_credits)
     val hideLabel = stringResource(R.string.map_credits_hide)
-    // Lined up with the middle of the show-all button beside it.
     Surface(shape = RoundedCornerShape(lerp(MapCreditsButtonSize / 2, 12.dp, progress)),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = MapCreditsAlpha), modifier = Modifier.padding(bottom = 6.dp)) {
+        color = MaterialTheme.colorScheme.surface.copy(alpha = MapCreditsAlpha),
+        // Half the difference to the show-all button on both sides: the (i) lines up with its middle and keeps the same
+        // distance to the bottom and the side.
+        modifier = Modifier.padding(start = (MapButtonSize - MapCreditsButtonSize) / 2, bottom = (MapButtonSize - MapCreditsButtonSize) / 2)) {
         // Laid out at its full size and shown as much as the growing card allows, held at its bottom start, where the (i) is.
         Box(Modifier.layout { measurable, constraints ->
             val placeable = measurable.measure(Constraints(maxWidth = minOf(constraints.maxWidth, MapCreditsMaxWidth.roundToPx())))
@@ -1071,31 +1061,53 @@ private fun addPhotoLayers(style: Style, dark: Boolean) {
     })
 }
 
-private fun fitPhotoLocations(map: MapLibreMap, photos: List<Photo>, density: Float, animate: Boolean = true) {
+/** [hidden]: the map's room around what is seen (left, top, right, bottom), which the photos are fitted inside. */
+private fun fitPhotoLocations(map: MapLibreMap, photos: List<Photo>, density: Float, hidden: DoubleArray?, animate: Boolean = true) {
     if (photos.isEmpty()) return
     val coordinates = photos.map { LatLng(it.latitude!!, it.longitude!!) }.distinctBy { it.latitude to it.longitude }
+    val around = hidden ?: DoubleArray(4)
     val camera = if (coordinates.size == 1) {
         CameraUpdateFactory.newLatLngZoom(coordinates.first(), 12.0)
     } else {
         val bounds = LatLngBounds.Builder().includes(coordinates).build()
-        val padding = minOf(100 * density, map.width * 0.15f, map.height * 0.18f).toInt().coerceAtLeast(0)
-        CameraUpdateFactory.newLatLngBounds(bounds, padding)
+        val seenWidth = map.width - around[0] - around[2]
+        val seenHeight = map.height - around[1] - around[3]
+        val margin = minOf(100.0 * density, seenWidth * 0.15, seenHeight * 0.18).coerceAtLeast(0.0)
+        CameraUpdateFactory.newLatLngBounds(bounds, (around[0] + margin).toInt(), (around[1] + margin).toInt(),
+            (around[2] + margin).toInt(), (around[3] + margin).toInt())
     }
     if (animate) map.animateCamera(camera) else map.moveCamera(camera)
 }
 
-/** How long the map's picture stays after the map has drawn itself in its new place, for that to reach the screen. */
-private const val MapStillAfterDrawnMillis = 50L
-
-/** The longest the map's picture stays when the map does not draw itself. */
-private const val MapStillAtMostMillis = 3_000L
-
 /**
- * The map as it was drawn a moment ago, at its real size around the middle of its place. The map keeps its middle when
- * its size changes, so that is where it draws the same again.
+ * Where the map's card is in the window ([left], [top], [width], [height]) and the window's size, in pixels: what the
+ * map shows of itself, and the room it keeps around that.
  */
-@Composable
-private fun MapStill(picture: Bitmap) {
-    Image(remember(picture) { picture.asImageBitmap() }, null, Modifier.fillMaxSize().testTag("map-still"),
-        alignment = Alignment.Center, contentScale = ContentScale.None)
+private data class MapCardPlace(val left: Float, val top: Float, val width: Float, val height: Float,
+    val windowWidth: Float, val windowHeight: Float) {
+    /** The part of the map that is seen, in the window: the card at 0, the whole window at 1. */
+    fun seen(fullness: Float): Rect = Rect(
+        androidx.compose.ui.util.lerp(left, 0f, fullness), androidx.compose.ui.util.lerp(top, 0f, fullness),
+        androidx.compose.ui.util.lerp(left + width, windowWidth, fullness), androidx.compose.ui.util.lerp(top + height, windowHeight, fullness))
+
+    /** The map's room around what is seen: left, top, right and bottom. */
+    fun hidden(fullness: Float): DoubleArray = seen(fullness).let {
+        doubleArrayOf(it.left.toDouble(), it.top.toDouble(), (windowWidth - it.right).toDouble(), (windowHeight - it.bottom).toDouble())
+    }
+}
+
+/** The part of the map that is seen, with rounded corners, as the outline the map is cut to (and takes touches in). */
+private class SeenPart(private val seen: Rect, private val corner: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(seen, CornerRadius(corner)))
+}
+
+/** The card's corners, as the other cards on the page; full screen they straighten. */
+private val MapCardCorner = 24.dp
+
+/** Widening to full screen and narrowing back to the card; at once with Animations off. */
+private fun mapGrowMotion(animations: Boolean, growing: Boolean): AnimationSpec<Float> = when {
+    !animations -> snap()
+    growing -> tween(380, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+    else -> tween(320, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
 }

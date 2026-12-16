@@ -2,12 +2,33 @@ package com.luma.gallery.data
 
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Checks the actual bundled geometry, including islands, enclaves and the date line. */
 class CountryResolverTest {
     private val resolver = CountryResolver(InstrumentationRegistry.getInstrumentation().targetContext)
+
+    @Test fun placesLookedUpOnceAreKnownAfterARestartWithoutReadingTheBorders() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        CountryResolver.forgetForTest(clearStore = true, context = context)
+        assertEquals("DE", resolver.resolve(52.52, 13.405)?.code) // Berlin
+        assertNull(resolver.resolve(0.0, -30.0)) // the open sea is kept too
+        resolver.saveNewPlaces()
+        // As after a restart: nothing in memory, the borders not read yet.
+        CountryResolver.forgetForTest()
+        val again = CountryResolver(context)
+        assertEquals("DE", again.resolve(52.52, 13.405)?.code)
+        assertEquals("Germany", again.resolve(52.52, 13.405)?.name)
+        assertNull(again.resolve(0.0, -30.0))
+        assertFalse("known places need no borders", CountryResolver.bordersRead)
+        // A new place still needs them, and is kept in turn.
+        assertEquals("AT", again.resolve(48.2082, 16.3738)?.code)
+        assertTrue(CountryResolver.bordersRead)
+        CountryResolver.forgetForTest(clearStore = true, context = context)
+    }
 
     @Test fun recognizesContinentsAndHolidayIslandsOffline() {
         val coordinates = listOf(

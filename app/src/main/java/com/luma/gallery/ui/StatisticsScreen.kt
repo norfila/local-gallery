@@ -159,6 +159,7 @@ fun StatisticsScreen(
         coroutineScope {
             val counting = async(Dispatchers.Default) {
                 libraryStats(photos, { latitude, longitude -> if (hasLocationPermission) resolver.resolve(latitude, longitude)?.code else null })
+                    .also { resolver.saveNewPlaces() }
             }
             // Shown for the first time, the page does not wait for the countries, which take longest after a fresh
             // start: if they are not counted in a blink, everything else shows first and they follow.

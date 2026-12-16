@@ -562,7 +562,7 @@
     <string name="map_consent_off_body">Solange sie aus ist, wird nichts heruntergeladen. Die Länder funktionieren immer offline.</string>
     <string name="map_consent_allow">Karte laden</string>
     <string name="map_consent_not_now">Nicht jetzt</string>
-    <string name="map_consent_hint">Du kannst sie jederzeit wieder ausschalten: mit dem Schild-Knopf auf der Karte oder in den Einstellungen.</string>
+    <string name="map_consent_hint">Du kannst sie jederzeit wieder ausschalten: unter „Karte &amp; Privatsphäre“ hinter dem (i) auf der Karte oder in den Einstellungen.</string>
     <string name="map_turn_off">Online-Karte ausschalten</string>
     <string name="settings_section_map">Karte</string>
     <string name="settings_online_map">Online-Karte</string>

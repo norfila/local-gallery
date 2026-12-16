@@ -219,7 +219,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * Once per app start, a moment after the library is in: reads the country borders and looks up the photos'
-     * places in the background, so Statistics and Countries do not wait for that when they open. Kept in memory only.
+     * places in the background, so Statistics and Countries do not wait for that when they open. Places looked up
+     * before come from the phone's store, so only new ones need the borders.
      */
     private fun prepareCountries() {
         if (countriesPrepared) return
@@ -229,7 +230,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.Default) {
             delay(COUNTRIES_PREPARE_DELAY_MILLIS)
             val resolver = CountryResolver(getApplication())
-            located.forEach { photo -> ensureActive(); resolver.resolve(photo.latitude!!, photo.longitude!!) }
+            try { located.forEach { photo -> ensureActive(); resolver.resolve(photo.latitude!!, photo.longitude!!) } }
+            finally { resolver.saveNewPlaces() }
         }
     }
 

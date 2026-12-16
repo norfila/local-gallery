@@ -96,6 +96,7 @@ fun CountriesScreen(
                     CountryGroupKind.UNMATCHED -> resources.getString(R.string.countries_unmatched)
                 })
             }.sortedWith(compareBy<CountryPhotoGroup> { it.kind.ordinal }.thenComparator { a, b -> collator.compare(a.title, b.title) })
+                .also { resolver.saveNewPlaces() }
         }
     }
     var selectedKey by rememberSaveable { mutableStateOf(initialCountry) }

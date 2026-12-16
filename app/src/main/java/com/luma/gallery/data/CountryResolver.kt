@@ -1,8 +1,12 @@
 package com.luma.gallery.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import android.util.JsonReader
 import android.util.JsonToken
+import androidx.annotation.VisibleForTesting
 import java.util.Locale
 
 /**
@@ -10,14 +14,32 @@ import java.util.Locale
  * Points just outside the simplified coastline (beaches, harbours, boats near the shore, islets)
  * use the nearest country within [COASTAL_TOLERANCE_KM]. Open-sea coordinates stay unmatched.
  * No photo coordinates are sent to a geocoder or any other network service.
+ *
+ * Each place is looked up once, ever: the answers are kept on the phone ([PlaceStore]) and read back after a restart,
+ * so the borders file is only read when there is a new place to look up. [saveNewPlaces] writes the answers found
+ * since the last call; callers that look up many places call it when they are done.
  */
 class CountryResolver(context: Context) {
     private val applicationContext = context.applicationContext
 
     fun resolve(latitude: Double, longitude: Double): Country? {
         val coordinate = latitude to longitude
-        synchronized(cache) { if (cache.containsKey(coordinate)) return cache[coordinate] }
-        return getIndex(applicationContext).resolve(latitude, longitude).also { synchronized(cache) { cache[coordinate] = it } }
+        synchronized(cache) {
+            loadStoredPlaces(applicationContext)
+            if (cache.containsKey(coordinate)) return cache[coordinate]
+        }
+        return getIndex(applicationContext).resolve(latitude, longitude).also { country ->
+            synchronized(cache) {
+                cache[coordinate] = country
+                if (latitude.isFinite() && longitude.isFinite()) unsaved[coordinate] = country
+            }
+        }
+    }
+
+    /** Keeps the places looked up since the last call, all in one write. */
+    fun saveNewPlaces() {
+        val places = synchronized(cache) { HashMap(unsaved).also { unsaved.clear() } }
+        if (places.isNotEmpty()) placeStore(applicationContext).saveAll(places)
     }
 
     companion object {
@@ -27,6 +49,33 @@ class CountryResolver(context: Context) {
         private val cache = object : LinkedHashMap<Pair<Double, Double>, Country?>(256, .75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<Double, Double>, Country?>?): Boolean = size > 50_000
         }
+
+        // Answers not written to the store yet.
+        private val unsaved = HashMap<Pair<Double, Double>, Country?>()
+        private var storedLoaded = false
+        @Volatile private var store: PlaceStore? = null
+
+        private fun placeStore(context: Context): PlaceStore = store ?: synchronized(this) {
+            store ?: PlaceStore(context.applicationContext).also { store = it }
+        }
+
+        /** Once per app start, under the cache's lock: the places looked up before, back into the cache. */
+        private fun loadStoredPlaces(context: Context) {
+            if (storedLoaded) return
+            storedLoaded = true
+            placeStore(context).readAll { coordinate, country -> if (!cache.containsKey(coordinate)) cache[coordinate] = country }
+        }
+
+        /** What a fresh app start knows: nothing in memory, only what the store kept. */
+        @VisibleForTesting internal fun forgetForTest(clearStore: Boolean = false, context: Context? = null) {
+            synchronized(cache) {
+                cache.clear(); unsaved.clear(); storedLoaded = false
+                if (clearStore && context != null) placeStore(context).clear()
+            }
+            synchronized(this) { sharedIndex = null }
+        }
+
+        @VisibleForTesting internal val bordersRead: Boolean get() = sharedIndex != null
 
         private fun getIndex(context: Context): CountryIndex = sharedIndex ?: synchronized(this) {
             sharedIndex ?: readIndex(context).also { sharedIndex = it }
@@ -116,3 +165,55 @@ class CountryResolver(context: Context) {
         })
     }
 }
+
+/**
+ * The places looked up so far and their countries (none for the open sea), so a restart does not look them up again.
+ * The answers depend on the bundled borders: when they change, raise [BORDERS_VERSION] and every place is looked up
+ * once more. Like the photo details, this stays on the phone; the app keeps no backups.
+ */
+private class PlaceStore(context: Context) : SQLiteOpenHelper(context, "places.db", null, BORDERS_VERSION) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE places (latitude REAL NOT NULL, longitude REAL NOT NULL, code TEXT, name TEXT, PRIMARY KEY (latitude, longitude))")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS places")
+        onCreate(db)
+    }
+
+    fun readAll(onPlace: (Pair<Double, Double>, Country?) -> Unit) {
+        runCatching {
+            readableDatabase.query("places", null, null, null, null, null, null).use { cursor ->
+                val latitude = cursor.getColumnIndexOrThrow("latitude"); val longitude = cursor.getColumnIndexOrThrow("longitude")
+                val code = cursor.getColumnIndexOrThrow("code"); val name = cursor.getColumnIndexOrThrow("name")
+                while (cursor.moveToNext()) {
+                    val country = if (cursor.isNull(code)) null else Country(cursor.getString(code), cursor.getString(name) ?: "")
+                    onPlace(cursor.getDouble(latitude) to cursor.getDouble(longitude), country)
+                }
+            }
+        }
+    }
+
+    fun saveAll(places: Map<Pair<Double, Double>, Country?>) {
+        runCatching {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                for ((coordinate, country) in places) {
+                    db.insertWithOnConflict("places", null, ContentValues().apply {
+                        put("latitude", coordinate.first); put("longitude", coordinate.second)
+                        put("code", country?.code); put("name", country?.name)
+                    }, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun clear() { runCatching { writableDatabase.delete("places", null, null) } }
+}
+
+/** Raised whenever countries.geojson changes, so places are looked up again against the new borders. */
+private const val BORDERS_VERSION = 1

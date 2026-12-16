@@ -31,8 +31,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The map moving between its card and the whole screen, in real time and with real touches: the window's own motion and
- * the map drawing itself afresh take the time they take on a device, which a test clock would hide. Uses the online map.
+ * The map widening from its card to the whole screen and back, in real time and with real touches: the motion takes the
+ * time it takes on a device, which a test clock would hide. Uses the online map.
  */
 class MapMaximizeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -119,9 +119,8 @@ class MapMaximizeTest {
     }
 
     /**
-     * The map draws itself afresh in the place it moves to and is empty until it has. A picture of it stands in
-     * meanwhile, so neither the card nor the whole screen is seen without a map, and the picture goes once the map is
-     * back.
+     * The map stays where it is while more or less of it is seen, so it never has to draw itself afresh: neither the
+     * card nor the whole screen is seen without a map, at any moment of the motion.
      */
     @Test fun theMapIsNeverSeenEmptyWhileItIsMaximizedAndRestored() {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -144,21 +143,19 @@ class MapMaximizeTest {
             assertTrue("Photographed often enough while maximizing: $openingShots", openingShots >= 15)
             assertEquals("Maximizing, the middle of the map is never empty (milliseconds it was)", emptyList<Long>(), opening)
             waitFor("the full-screen map") { tagged("full-screen-map") == 1 }
-            waitFor("the picture to go once the map is drawn") { tagged("map-still") == 0 }
 
             val (closing, closingShots) = emptyMomentsDuring(1_200) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK) }
             assertTrue("Photographed often enough while restoring: $closingShots", closingShots >= 15)
             assertEquals("Restoring with Back, the middle of the map is never empty (milliseconds it was)", emptyList<Long>(), closing)
             waitFor("the card to be back") { tagged("full-screen-map") == 0 && tagged("photo-map") == 1 }
-            waitFor("the picture to go once the map is drawn") { tagged("map-still") == 0 }
 
             // And with the button, as it was maximized.
             tap(button("Maximize map"))
-            waitFor("the full-screen map") { tagged("full-screen-map") == 1 && tagged("map-still") == 0 }
+            waitFor("the full-screen map") { tagged("full-screen-map") == 1 }
             SystemClock.sleep(600)
             val (restoring, _) = emptyMomentsDuring(1_200) { tap(button("Restore map")) }
             assertEquals("Restoring with the button, the middle of the map is never empty (milliseconds it was)", emptyList<Long>(), restoring)
-            waitFor("the card to be back") { tagged("full-screen-map") == 0 && tagged("map-still") == 0 }
+            waitFor("the card to be back") { tagged("full-screen-map") == 0 }
         }
     }
 }

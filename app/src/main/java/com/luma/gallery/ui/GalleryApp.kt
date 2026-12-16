@@ -651,7 +651,8 @@ fun GalleryApp(
       if (libraryMenuOpen) Box(Modifier.fillMaxSize().testTag("dismiss-library-shortcuts").semantics { contentDescription = closeLibraryMenu }
           .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
               onClickLabel = closeLibraryMenu, onClick = { libraryMenuOpen = false }))
-      AnimatedVisibility(barsShown, Modifier.align(Alignment.BottomCenter),
+      // The full-screen map widens over the page; the bar steps aside meanwhile, as it would sit on top of the map.
+      AnimatedVisibility(barsShown && !mapMaximized, Modifier.align(Alignment.BottomCenter),
           enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
       if (selected.isNotEmpty()) SelectionActionBar(buildList {
           fun chosen() = model.photos.filter { it.uri in selected }
@@ -711,7 +712,7 @@ fun GalleryApp(
           })
       }
       // Keep ordinary map panning free; the left edge still opens the navigation drawer.
-      if (tab == Destination.PLACES && viewerUri == null) Box(Modifier.width(18.dp).fillMaxHeight().pointerInput(drawer) {
+      if (tab == Destination.PLACES && viewerUri == null && !mapMaximized) Box(Modifier.width(18.dp).fillMaxHeight().pointerInput(drawer) {
           var dragged = 0f
           detectHorizontalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = {
               if (dragged > 40.dp.toPx()) scope.launch { drawer.open() }

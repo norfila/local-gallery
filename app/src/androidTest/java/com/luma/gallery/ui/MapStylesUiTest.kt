@@ -12,10 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import android.view.Window
+import androidx.compose.ui.test.onRoot
+import kotlin.math.roundToInt
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.ViewRootForTest
-import androidx.compose.ui.window.DialogWindowProvider
 import com.luma.gallery.R
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -317,8 +316,11 @@ class MapStylesUiTest {
         }
     }
 
-    /** Maximized, the map's page grows the last bit as it fades in; with Animations switched off it is there at once. */
-    @Test fun theMaximizedMapGrowsInUnlessAnimationsAreSwitchedOff() {
+    /**
+     * Maximized, what is seen of the map widens from the card to the whole window while the map itself keeps its size
+     * and place; with Animations switched off it is there at once.
+     */
+    @Test fun theMaximizedMapWidensInPlaceUnlessAnimationsAreSwitchedOff() {
         val animations = mutableStateOf(true)
         compose.setContent {
             GalleryTheme(ThemeMode.LIGHT) {
@@ -330,19 +332,36 @@ class MapStylesUiTest {
                 }
             }
         }
-        fun maximizedWindow(): Window {
-            compose.onNodeWithContentDescription("Maximize map").performClick()
-            val root = compose.onNodeWithTag("full-screen-map").fetchSemanticsNode().root as ViewRootForTest
-            return (root.view.parent as DialogWindowProvider).window
-        }
-        val grown = maximizedWindow()
-        compose.runOnIdle { assertEquals("The maximized map grows in", R.style.PageGrowAnimation, grown.attributes.windowAnimations) }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun mapSize(): Pair<Int, Int> { var size = 0 to 0; instrumentation.runOnMainSync { resumedMapView().let { size = it.width to it.height } }; return size }
+        fun seen() = compose.onNodeWithTag("photo-map").fetchSemanticsNode().boundsInRoot
+        val card = seen()
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val laidOut = mapSize()
+        assertEquals("The map is laid out at the window's size, also as a card", root.width.roundToInt() to root.height.roundToInt(), laidOut)
+
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Maximize map").performClick()
+        compose.mainClock.advanceTimeBy(160)
+        val halfway = seen()
+        assertTrue("Halfway it is wider than the card ($card, $halfway)", halfway.width > card.width + 1 && halfway.height > card.height + 1)
+        assertTrue("Halfway it is not yet the whole window ($halfway, $root)", halfway.height < root.height - 1)
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals("Widened to the whole window", root, seen())
+        compose.mainClock.autoAdvance = true
+        assertEquals("The map itself kept its size", laidOut, mapSize())
         compose.onNodeWithContentDescription("Restore map").performClick()
+        compose.waitForIdle()
+        assertEquals("Back to the card", card, seen())
         compose.onNodeWithTag("full-screen-map").assertDoesNotExist()
 
         animations.value = false
-        val atOnce = maximizedWindow()
-        compose.runOnIdle { assertEquals("Switched off, it is there at once", 0, atOnce.attributes.windowAnimations) }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Maximize map").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals("Switched off, it is there at once", root, seen())
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("Restore map").performClick()
     }
 

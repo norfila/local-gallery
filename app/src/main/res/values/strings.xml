@@ -568,7 +568,7 @@
     <string name="map_consent_off_body">Nothing is downloaded while it is off. Countries work offline either way.</string>
     <string name="map_consent_allow">Load map</string>
     <string name="map_consent_not_now">Not now</string>
-    <string name="map_consent_hint">You can switch it off again at any time with the shield button on the map or in Settings.</string>
+    <string name="map_consent_hint">You can switch it off again at any time under “Map &amp; privacy” behind the (i) on the map, or in Settings.</string>
     <string name="map_turn_off">Turn off online map</string>
     <string name="settings_section_map">Map</string>
     <string name="settings_online_map">Online map</string>
