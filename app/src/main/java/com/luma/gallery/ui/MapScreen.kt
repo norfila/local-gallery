@@ -1,32 +1,5 @@
 package com.luma.gallery.ui
 
-import androidx.compose.ui.geometry.Size
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.res.painterResource
-import androidx.compose.animation.core.AnimationSpec
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.lerp
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -37,47 +10,61 @@ import android.os.Bundle
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.ZoomOutMap
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,53 +74,59 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.outlined.PrivacyTip
-import com.luma.gallery.R
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import com.luma.gallery.R
 import com.luma.gallery.data.Photo
 import com.luma.gallery.image.rememberThumbnailRequest
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
-import androidx.compose.runtime.produceState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.roundToInt
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -150,6 +143,14 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
 
 private const val PHOTO_SOURCE = "luma-photo-locations"
 private const val PHOTO_BUBBLES = "luma-photo-bubbles"
@@ -208,7 +209,8 @@ private val MapCompassSize = 36.dp
  * Every place on the map is a bubble with its number of photos, a single photo too, and a tap shows its photos in a
  * sheet. A photo opened there comes with the photos of its place, [onPhotoGroupClick], so the viewer pages through
  * those. [viewerPhotoUri] is the photo the viewer shows while it is open: the place's sheet stays open beneath it and
- * keeps that photo in view.
+ * keeps that photo in view. With [shown] false the map is kept but put away: stopped, not placed, and with nothing of
+ * it open, so it is back at once, where it was left.
  */
 @Composable
 fun PhotoMapScreen(
@@ -222,12 +224,13 @@ fun PhotoMapScreen(
     onPhotoGroupClick: ((Photo, List<Photo>) -> Unit)? = null,
     viewerPhotoUri: String? = null,
     onMaximizedChange: (Boolean) -> Unit = {},
+    shown: Boolean = true,
 ) {
     if (onlineMap == true) OnlineMap(photos, hasLocationPermission, onRequestLocationPermission,
         onPhotoClick = { photo, place -> onPhotoGroupClick?.invoke(photo, place) ?: onPhotoClick(photo) },
         viewerPhotoUri = viewerPhotoUri, onTurnOff = { onOnlineMapChange(false) }, modifier = modifier,
-        onMaximizedChange = onMaximizedChange)
-    else MapConsent(asked = onlineMap == false, onAllow = { onOnlineMapChange(true) }, onDecline = { onOnlineMapChange(false) },
+        onMaximizedChange = onMaximizedChange, shown = shown)
+    else if (shown) MapConsent(asked = onlineMap == false, onAllow = { onOnlineMapChange(true) }, onDecline = { onOnlineMapChange(false) },
         modifier = modifier)
 }
 
@@ -242,6 +245,7 @@ private fun OnlineMap(
     onTurnOff: () -> Unit,
     modifier: Modifier = Modifier,
     onMaximizedChange: (Boolean) -> Unit = {},
+    shown: Boolean = true,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -321,8 +325,11 @@ private fun OnlineMap(
     }
     BackHandler(enabled = maximized) { showMaximized(false) }
 
+    // Hidden ([shown] false), the map is kept as it is but stopped, as if the app were in the background: it neither
+    // draws nor loads, and comes back at once where it was left.
+    val shownNow by rememberUpdatedState(shown)
+    val followLifecycle = remember { arrayOfNulls<() -> Unit>(1) }
     // Compose can enter a screen after ON_RESUME, so synchronize current state as well as events.
-    // Disposal also covers switching tabs while the enclosing activity remains resumed.
     DisposableEffect(mapView, lifecycleOwner) {
         var started = false
         var resumed = false
@@ -346,9 +353,9 @@ private fun OnlineMap(
                 resumed = true
             }
         }
-        val observer = LifecycleEventObserver { _, _ ->
-            synchronize(lifecycleOwner.lifecycle.currentState)
-        }
+        fun currentState() = lifecycleOwner.lifecycle.currentState.let { if (shownNow) it else minOf(it, Lifecycle.State.CREATED) }
+        val observer = LifecycleEventObserver { _, _ -> synchronize(currentState()) }
+        followLifecycle[0] = { synchronize(currentState()) }
         val memoryCallbacks = object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             override fun onLowMemory() { if (!destroyed) mapView.onLowMemory() }
@@ -392,7 +399,7 @@ private fun OnlineMap(
         mapView.addOnDidFinishRenderingMapListener(renderListener)
         context.applicationContext.registerComponentCallbacks(memoryCallbacks)
         lifecycleOwner.lifecycle.addObserver(observer)
-        synchronize(lifecycleOwner.lifecycle.currentState)
+        synchronize(currentState())
         mapView.getMapAsync { readyMap ->
             if (!destroyed) {
                 readyMap.uiSettings.apply {
@@ -482,6 +489,7 @@ private fun OnlineMap(
             }
         }
         onDispose {
+            followLifecycle[0] = null
             lifecycleOwner.lifecycle.removeObserver(observer)
             context.applicationContext.unregisterComponentCallbacks(memoryCallbacks)
             mapView.removeOnDidFailLoadingMapListener(failureListener)
@@ -497,6 +505,16 @@ private fun OnlineMap(
             style = null
             sourceReady = false
             styleRequest++
+        }
+    }
+
+    // Put away, the map closes what it had open over the page: full screen, the map types and a place's photos.
+    LaunchedEffect(shown) {
+        followLifecycle[0]?.invoke()
+        if (!shown) {
+            maximized = false
+            mapMenuOpen = false
+            selectedUris = emptyList()
         }
     }
 
@@ -625,7 +643,15 @@ private fun OnlineMap(
     // The card on the page holds the map's place; the map itself lies over the whole window, laid out once at the
     // window's size, and is seen through the part that [fullness] opens: the card, then more of the window, with the
     // card's rounded corners straightening. Touches outside that part pass to the page, as the clip takes them too.
-    Box(modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+    // Hidden, the map is not placed at all, so it is neither seen nor touched nor read out, and keeps its last place.
+    Box(modifier.fillMaxSize()
+        .then(if (shown) Modifier else Modifier.clearAndSetSemantics { })
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { if (shownNow) placeable.place(0, 0) }
+        }
+        .onGloballyPositioned { coordinates ->
+        if (!shownNow) return@onGloballyPositioned
         val origin = coordinates.positionInRoot()
         cardPlace = MapCardPlace(origin.x, origin.y, coordinates.size.width.toFloat(), coordinates.size.height.toFloat(),
             coordinates.findRootCoordinates().size.width.toFloat(), coordinates.findRootCoordinates().size.height.toFloat())

@@ -6,50 +6,57 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.onRoot
-import kotlin.math.roundToInt
-import androidx.compose.runtime.CompositionLocalProvider
-import com.luma.gallery.R
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import androidx.compose.ui.unit.dp
+import com.luma.gallery.R
 import com.luma.gallery.data.Photo
 import com.luma.gallery.data.ThemeMode
-import java.io.File
-import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 
 /** The count line of the sheet of a place with one photo. */
 private const val PLACE_OF_ONE = "1 photo around this location"
@@ -363,6 +370,58 @@ class MapStylesUiTest {
         assertEquals("Switched off, it is there at once", root, seen())
         compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("Restore map").performClick()
+    }
+
+    /**
+     * Put away while another page is shown, the map is kept: it is not drawn or touched meanwhile, and back on its page
+     * it is the same map, ready at once and where it was left, without loading again.
+     */
+    @Test fun aMapPutAwayComesBackAtOnceWhereItWasLeft() {
+        val shown = mutableStateOf(true)
+        val otherPage = Color(0xFF12B34A)
+        compose.setContent {
+            GalleryTheme(ThemeMode.LIGHT) {
+                Column(Modifier.fillMaxSize()) {
+                    if (!shown.value) Box(Modifier.fillMaxWidth().weight(1f).background(otherPage))
+                    PhotoMapScreen(listOf(photo), true, {}, {}, onlineMap = true, onOnlineMapChange = {},
+                        modifier = if (shown.value) Modifier.weight(1f) else Modifier.height(0.dp), shown = shown.value)
+                }
+            }
+        }
+        awaitRenderedMap()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val first = AtomicReference<MapView>()
+        instrumentation.runOnMainSync {
+            first.set(resumedMapView())
+            first.get().getMapAsync { it.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(48.137, 11.575), 9.0)) }
+        }
+        compose.waitForIdle()
+
+        shown.value = false
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("photo-map").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Maximize map").assertCountEquals(0)
+        val screenshot = instrumentation.uiAutomation.takeScreenshot()
+        try {
+            val middle = screenshot.getPixel(screenshot.width / 2, screenshot.height / 2)
+            assertEquals("The other page shows, not the map", otherPage.toArgb(), middle)
+        } finally {
+            screenshot.recycle()
+        }
+
+        shown.value = true
+        compose.waitForIdle()
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Map ready")).assertCountEquals(1)
+        instrumentation.runOnMainSync {
+            assertSame("The same map comes back", first.get(), resumedMapView())
+            first.get().getMapAsync {
+                val camera = it.cameraPosition
+                assertEquals(48.137, camera.target!!.latitude, 0.0001)
+                assertEquals(11.575, camera.target!!.longitude, 0.0001)
+                assertEquals(9.0, camera.zoom, 0.01)
+            }
+        }
+        compose.onNodeWithTag("photo-map").assertIsDisplayed()
     }
 
     @Test fun aPlaceOpensItsOwnPhotosAndStaysOpenBeneathTheViewer() {

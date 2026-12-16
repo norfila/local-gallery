@@ -2,13 +2,9 @@
 
 package com.luma.gallery.ui
 
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.WindowInsetsSides
+import android.content.ComponentCallbacks2
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -16,13 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import kotlin.math.abs
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,72 +21,88 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.platform.LocalView
-import com.luma.gallery.R
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import com.luma.gallery.GalleryViewModel
+import com.luma.gallery.R
 import com.luma.gallery.data.*
+import com.luma.gallery.image.rememberThumbnailRequest
+import com.luma.gallery.widget.AlbumWidgetProvider
+import com.luma.gallery.widget.AlbumWidgetSize
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.luma.gallery.image.rememberThumbnailRequest
-import com.luma.gallery.widget.AlbumWidgetProvider
-import com.luma.gallery.widget.AlbumWidgetSize
 
 private enum class Destination { LIBRARY, ALBUMS, PLACES }
 
@@ -199,6 +204,10 @@ fun GalleryApp(
     var viewerUri by rememberSaveable { mutableStateOf<String?>(null) }
     var editingPhoto by remember { mutableStateOf<Photo?>(null) }
     var mapMaximized by remember { mutableStateOf(false) }
+    // The map once opened, kept while other pages are shown (see where it is laid out), with the photos it last showed.
+    var mapKept by remember { mutableStateOf(false) }
+    val mapPhotos = remember { arrayOfNulls<List<Photo>>(1) }
+    val mapOnScreen = remember { BooleanArray(1) }
     var movingPhotos by remember { mutableStateOf<List<Photo>>(emptyList()) }
     var moveNote by remember { mutableStateOf<MoveNote?>(null) }
     var editedPhoto by remember { mutableStateOf<Photo?>(null) }
@@ -220,6 +229,21 @@ fun GalleryApp(
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val context = LocalContext.current
+    // When Android runs short of memory, or the app waits in the background, a map out of sight is let go; it loads
+    // again the next time it is opened.
+    DisposableEffect(context) {
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Deprecated in Java") override fun onLowMemory() = onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            override fun onTrimMemory(level: Int) {
+                val short = level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+                if (short && !mapOnScreen[0]) { mapKept = false; mapPhotos[0] = null }
+            }
+        }
+        context.applicationContext.registerComponentCallbacks(callbacks)
+        onDispose { context.applicationContext.unregisterComponentCallbacks(callbacks) }
+    }
     val dark = LocalGalleryDarkTheme.current
     val resources = LocalResources.current
     // Android's approval window before a move or delete can be switched off (Android 12+), but only in Android's
@@ -527,6 +551,7 @@ fun GalleryApp(
                 }
             } }
 
+            var mapShown = false
             if (!hasPhotoAccess && !hiddenView && tab != Destination.ALBUMS) {
                 WelcomeScreen(onRequestPhotos, Modifier.padding(bottom = systemBottom))
             } else if (tab == Destination.ALBUMS && album == null) {
@@ -610,10 +635,7 @@ fun GalleryApp(
                     FoldersScreen(filtered, onOpen = { if (showingAlbumFolders) albumFolderKey = it else selectedFolderKey = it; selected = emptySet() }, modifier = Modifier.weight(1f), columns = model.folderColumns,
                         layout = model.folderLayout, roundedCorners = model.roundedFolderCorners, bottomContentPadding = barClearance + 18.dp + systemBottom)
                 } else if (tab == Destination.PLACES) {
-                    PhotoMapScreen(filtered, hasLocationAccess, onRequestLocation, ::showPhoto, model.onlineMap, model::changeOnlineMap,
-                        Modifier.weight(1f).padding(start = 22.dp, top = 14.dp, end = 22.dp, bottom = barClearance + 6.dp + systemBottom),
-                        onPhotoGroupClick = { photo, place -> showPhoto(photo); viewerUris = place.map { it.uri } },
-                        viewerPhotoUri = viewerUri?.let { viewerShownUri ?: it }, onMaximizedChange = { mapMaximized = it })
+                    mapShown = true
                 } else {
                     if (filtered.isEmpty()) {
                         if (listingPending && base.isEmpty()) Unit
@@ -644,6 +666,20 @@ fun GalleryApp(
                         onColumnsChange = model::changePhotoColumns, bottomContentPadding = barClearance + 18.dp + systemBottom,
                     )
                 }
+            }
+            // Once opened, the map is kept while other pages are shown, put away (stopped and not placed), so going
+            // back to it is at once and finds it where it was left. It is the page's last part, outside the choice
+            // of page, so it keeps its place on every page and with it everything it loaded.
+            mapOnScreen[0] = mapShown
+            if (mapShown) SideEffect { mapKept = true }
+            if (mapShown || mapKept) {
+                if (mapShown) mapPhotos[0] = filtered
+                PhotoMapScreen(mapPhotos[0] ?: filtered, hasLocationAccess, onRequestLocation, ::showPhoto, model.onlineMap, model::changeOnlineMap,
+                    if (mapShown) Modifier.weight(1f).padding(start = 22.dp, top = 14.dp, end = 22.dp, bottom = barClearance + 6.dp + systemBottom)
+                        else Modifier.height(0.dp),
+                    onPhotoGroupClick = { photo, place -> showPhoto(photo); viewerUris = place.map { it.uri } },
+                    viewerPhotoUri = if (mapShown) viewerUri?.let { viewerShownUri ?: it } else null,
+                    onMaximizedChange = { mapMaximized = it }, shown = mapShown)
             }
         }
       }
