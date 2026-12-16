@@ -3,11 +3,8 @@
 package com.luma.gallery.ui
 
 import android.text.format.Formatter
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import java.text.DateFormat
-import java.util.Date
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -37,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,36 +43,41 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import com.luma.gallery.R
 import com.luma.gallery.data.Photo
 import com.luma.gallery.data.PhotoLayout
 import com.luma.gallery.image.rememberThumbnailRequest
+import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private data class PhotoGridContent(
@@ -109,6 +112,7 @@ internal fun PhotoGrid(
     onColumnsChange: ((Int) -> Unit)? = null,
     bottomContentPadding: Dp = 18.dp,
     badge: ((Photo) -> String?)? = null,
+    markedUri: String? = null,
 ) {
     val monthFormat = remember { DateTimeFormatter.ofPattern("LLLL yyyy").withZone(ZoneId.systemDefault()) }
     val unknownDate = stringResource(R.string.grid_date_unavailable)
@@ -126,6 +130,36 @@ internal fun PhotoGrid(
     val indices = content.indices
     val gridState = rememberLazyGridState()
     val masonryState = rememberLazyStaggeredGridState()
+    // A marked photo (an album's cover) is ringed, and the list opens where it is unless it is in view already. Only
+    // the photo marked at opening counts: one marked later is where the person just tapped.
+    val markedAtOpening = remember { markedUri }
+    var openedAtMark by remember { mutableStateOf(markedAtOpening == null) }
+    LaunchedEffect(content) {
+        if (openedAtMark || content.uris.isEmpty()) return@LaunchedEffect
+        openedAtMark = true
+        var target = -1
+        var index = 0
+        content.sections.forEach { (month, entries) ->
+            if (month.isNotEmpty()) index++
+            entries.forEach { if (it.uri == markedAtOpening) target = index; index++ }
+        }
+        if (target < 0) return@LaunchedEffect
+        if (layout == PhotoLayout.MASONRY) {
+            snapshotFlow { masonryState.layoutInfo.totalItemsCount }.first { it > 0 }
+            val info = masonryState.layoutInfo
+            if (info.visibleItemsInfo.none { it.index == target && it.offset.y + it.size.height <= info.viewportEndOffset }) {
+                masonryState.scrollToItem(target)
+                masonryState.scrollBy(-info.viewportSize.height / 3f)
+            }
+        } else {
+            snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 0 }
+            val info = gridState.layoutInfo
+            if (info.visibleItemsInfo.none { it.index == target && it.offset.y + it.size.height <= info.viewportEndOffset }) {
+                gridState.scrollToItem(target)
+                gridState.scrollBy(-info.viewportSize.height / 3f)
+            }
+        }
+    }
     val currentSelection by rememberUpdatedState(selected)
     val changeSelection by rememberUpdatedState(onSelectionChange)
     val currentColumns by rememberUpdatedState(columns.coerceIn(1, 6))
@@ -312,7 +346,7 @@ internal fun PhotoGrid(
                 }
                 items(entries, key = Photo::uri, contentType = { "photo" }) { photo ->
                     PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo))
+                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri)
                 }
             }
         }
@@ -326,9 +360,9 @@ internal fun PhotoGrid(
                 }
                 items(entries, key = Photo::uri, contentType = { if (list) "row" else "photo" }) { photo ->
                     if (list) PhotoListRow(photo, photo.uri in selected, selected.isNotEmpty(),
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo))
+                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri)
                     else PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo))
+                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri)
                 }
             }
         }
@@ -363,7 +397,7 @@ private fun PhotoMonthHeader(month: String, entries: List<Photo>, selected: Set<
 
 @Composable
 private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layout: PhotoLayout,
-    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null) {
+    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false) {
     val ratio = if (layout == PhotoLayout.MASONRY && photo.width > 0 && photo.height > 0)
         (photo.width.toFloat() / photo.height).coerceIn(.35f, 3f) else 1f
     val rounded = LocalRoundedPhotoCorners.current
@@ -373,13 +407,16 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
         .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
         .testTag("photo-tile-${photo.id}").semantics {
             this.selected = selected
+            if (marked && badge != null) stateDescription = badge
             if (parentHandlesLongPress) onLongClick(selectLabel) { onLongClick(); true }
         }
         .combinedClickable(onClick = onClick, onLongClick = if (parentHandlesLongPress) null else onLongClick)) {
         AsyncImage(rememberThumbnailRequest(photo), contentDescription = photo.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)), startY = 150f)))
         if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = .3f)))
-        if (badge != null) Text(badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        // A marked photo has a ring in the app's colour, and its label sits at the bottom left, beside the other marks.
+        if (marked) Box(Modifier.fillMaxSize().border(4.dp, MaterialTheme.colorScheme.primary, shape))
+        if (badge != null && !marked) Text(badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp))
         if (selecting) Icon(if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, stringResource(if (selected) R.string.grid_selected else R.string.grid_not_selected),
@@ -387,6 +424,11 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
             modifier = Modifier.align(Alignment.TopEnd).padding(7.dp).size(22.dp))
         // A fixed-height row with a tight line height keeps play, rating and GPS on one baseline in every tile.
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(7.dp).height(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (marked && badge != null) {
+                Text(badge, color = MaterialTheme.colorScheme.onPrimary, fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
+                Spacer(Modifier.width(5.dp))
+            }
             if (photo.mimeType.startsWith("video/")) Icon(Icons.Outlined.PlayArrow, stringResource(R.string.grid_video), tint = Color.White, modifier = Modifier.size(17.dp))
             if (photo.rating > 0) {
                 Icon(Icons.Outlined.Star, null, tint = Color(0xFFF2E6B8), modifier = Modifier.size(12.dp))
@@ -404,7 +446,7 @@ private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layou
 /** A table-like row: thumbnail, name, date and file details, with rating and GPS at the end. */
 @Composable
 private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
-    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null) {
+    onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false) {
     val context = LocalContext.current
     val rounded = LocalRoundedPhotoCorners.current
     val shape = if (rounded) RoundedCornerShape(10.dp) else RectangleShape
@@ -419,8 +461,10 @@ private fun PhotoListRow(photo: Photo, selected: Boolean, selecting: Boolean,
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+        .then(if (marked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)) else Modifier)
         .testTag("photo-tile-${photo.id}").semantics {
             this.selected = selected
+            if (marked && badge != null) stateDescription = badge
             if (parentHandlesLongPress) onLongClick(selectLabel) { onLongClick(); true }
         }
         .combinedClickable(onClick = onClick, onLongClick = if (parentHandlesLongPress) null else onLongClick)

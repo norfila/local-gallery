@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
@@ -37,9 +38,12 @@ import com.luma.gallery.data.Photo
  * recognise a destination by, but it is only a picker: the cross (or Back) returns to where the user was.
  */
 @Composable
-internal fun DestinationPage(title: String, tag: String, onClose: () -> Unit, closeEnabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+internal fun DestinationPage(title: String, tag: String, onClose: () -> Unit, closeEnabled: Boolean = true, back: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit) {
     val dark = LocalGalleryDarkTheme.current
-    GalleryDialog(onDismissRequest = { if (closeEnabled) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    // A page you go back from is one of the app's own pages, so it slides up and down as the bin and Settings do.
+    GalleryDialog(onDismissRequest = { if (closeEnabled) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        slideUp = back) {
         // The page paints behind the system bars like the rest of the app, so their icons follow its appearance.
         val view = LocalView.current
         SideEffect {
@@ -53,7 +57,11 @@ internal fun DestinationPage(title: String, tag: String, onClose: () -> Unit, cl
         Surface(Modifier.fillMaxSize().testTag(tag), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose, enabled = closeEnabled) { Icon(Icons.Outlined.Close, stringResource(R.string.action_cancel)) }
+                    IconButton(onClick = onClose, enabled = closeEnabled) {
+                        // A page where changes apply at once goes back, as Settings does; a picker is closed.
+                        if (back) Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
+                        else Icon(Icons.Outlined.Close, stringResource(R.string.action_cancel))
+                    }
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 content()

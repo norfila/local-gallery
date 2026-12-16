@@ -36,7 +36,7 @@
     <!-- Album options -->
     <string name="album_settings_title">Album settings</string>
     <string name="album_rename">Rename album</string>
-    <string name="album_choose_thumbnail">Choose album thumbnail</string>
+    <string name="album_choose_thumbnail">Choose album cover</string>
     <string name="album_linked_folders">Linked folders</string>
     <string name="album_add_widget">Add home-screen widget</string>
     <string name="album_add_widget_subtitle">Choose size and shape</string>
@@ -394,9 +394,15 @@
         <item quantity="one">Add %d photo</item>
         <item quantity="other">Add %d photos</item>
     </plurals>
-    <string name="album_linked_folders_message">Include current and future photos from a folder and its subfolders. Files stay in place.</string>
+    <string name="album_linked_folders_message">A ticked folder brings its photos and all its subfolders into the album, new ones too. The files stay where they are.</string>
     <string name="album_no_folders">No accessible folders yet. Grant photo access in app settings.</string>
-    <string name="album_save_links">Save links</string>
+    <string name="linked_folders_none">None</string>
+    <string name="linked_folders_search">Search folders</string>
+    <string name="linked_folders_none_found">No folder has this name.</string>
+    <string name="linked_folders_show_subfolders">Show the subfolders of %s</string>
+    <string name="linked_folders_hide_subfolders">Hide the subfolders of %s</string>
+    <string name="linked_folder_through">%1$s · in the album through %2$s</string>
+    <string name="linked_folder_holding">%1$s · %2$s in the album</string>
     <string name="albums_empty_title">Room for a collection.</string>
     <string name="albums_empty_message">A weekend away. Your best work. Link photos and whole folders without moving a thing.</string>
     <string name="albums_empty_action">Create your first album</string>
@@ -404,10 +410,7 @@
     <string name="picker_add">Add (%d)</string>
     <string name="picker_empty_title">No photos available.</string>
     <string name="picker_empty_message">Allow photo access from app settings, then add photos to this album.</string>
-    <string name="cover_cancel">Cancel thumbnail selection</string>
-    <string name="cover_title">Album thumbnail</string>
-    <string name="cover_message">Choose a photo from %s.</string>
-    <string name="cover_reset">Reset automatic cover</string>
+    <string name="cover_title">Album cover</string>
     <string name="cover_empty_title">Add photos first</string>
     <string name="cover_empty_message">Your album\'s photos will be available here as thumbnails.</string>
     <string name="widget_pin_manually">Choose Gallery album %s in your launcher\'s widget picker.</string>

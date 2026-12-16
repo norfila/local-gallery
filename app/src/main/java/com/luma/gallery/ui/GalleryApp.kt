@@ -797,14 +797,14 @@ fun GalleryApp(
             dismissButton = { TextButton(onClick = { deleteAlbum = null }) { Text(stringResource(R.string.album_keep)) } },
         )
     }
-    folderAlbum?.let { linking -> FolderDialog(model.albums.firstOrNull { it.id == linking.id } ?: linking, remember(model.photos) { model.photos.filterNot(Photo::hidden) },
-        onSave = { keys -> model.updateFolders(linking.id, keys); folderAlbum = null },
-        onDismiss = { folderAlbum = null },
+    folderAlbum?.let { linking -> LinkedFoldersPage(model.albums.firstOrNull { it.id == linking.id } ?: linking, remember(model.photos) { model.photos.filterNot(Photo::hidden) },
+        onLinksChange = { keys -> model.updateFolders(linking.id, keys) },
+        onClose = { folderAlbum = null },
     ) }
     pickingForAlbum?.let { id -> PhotoPickerDialog(remember(model.photos) { model.photos.filterNot(Photo::hidden) }, model.photoColumns, model.photoLayout, model::changePhotoColumns, onDismiss = { pickingForAlbum = null }, onAdd = { uris -> model.addPhotos(id, uris); pickingForAlbum = null }) }
     coverAlbum?.let { choosing -> AlbumCoverDialog(model.albums.firstOrNull { it.id == choosing.id } ?: choosing, model.photos,
         columns = model.photoColumns, layout = model.photoLayout, onColumnsChange = model::changePhotoColumns,
-        onDismiss = { coverAlbum = null }, onChoose = { uri -> model.setAlbumCover(choosing.id, uri); coverAlbum = null }) }
+        onDismiss = { coverAlbum = null }, onChoose = { uri -> model.setAlbumCover(choosing.id, uri) }) }
     LaunchedEffect(viewerUri, filtered, model.indexing, model.libraryReady) {
         val open = viewerUri ?: return@LaunchedEffect
         if (viewerUris.isNotEmpty()) return@LaunchedEffect
@@ -1082,75 +1082,21 @@ internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = M
     }
 }
 
+/** Naming a new album, which also says what an album is, or renaming one ([initial] its name), which needs no saying. */
 @Composable
 internal fun AlbumNameDialog(title: String, action: String, initial: String = "", onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial) }
     GalleryAlertDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.CollectionsBookmark, null) }, title = { Text(title, fontFamily = FontFamily.Serif) },
         text = { Column {
-            Text(stringResource(R.string.album_name_explanation), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(18.dp))
+            if (initial.isEmpty()) {
+                Text(stringResource(R.string.album_name_explanation), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(18.dp))
+            }
             OutlinedTextField(name, { if (it.length <= 120) name = it }, label = { Text(stringResource(R.string.album_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         } },
         confirmButton = { TextButton(onClick = { onSave(name.trim()) }, enabled = name.isNotBlank()) { Text(action) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
-}
-
-@Composable
-private fun FolderDialog(album: Album, photos: List<Photo>, onSave: (Set<String>) -> Unit, onDismiss: () -> Unit) {
-    var keys by remember(album.id) { mutableStateOf(album.folderKeys) }
-    val folders = remember(photos) { photos.groupBy { it.folderKey } }
-    val options = remember(folders, album.folderKeys) {
-        (folders.keys.flatMap(::folderAndParents) + album.folderKeys)
-            .filter { it.substringAfter(':').trim('/').isNotBlank() }
-            .distinct().sorted()
-    }
-    GalleryAlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.album_linked_folders), fontFamily = FontFamily.Serif) },
-        text = { Column {
-            Text(stringResource(R.string.album_linked_folders_message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            LazyColumn(Modifier.heightIn(max = 350.dp)) {
-                items(options, key = { it }) { key ->
-                    Row(Modifier.fillMaxWidth().clickable { keys = keys.toggle(key) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(key in keys, { keys = keys.toggle(key) })
-                        Column(Modifier.weight(1f)) {
-                            Text(folders[key]?.firstOrNull()?.folder ?: key.substringAfter(':').trim('/').substringAfterLast('/'), style = MaterialTheme.typography.titleSmall)
-                            val volume = key.substringBefore(':')
-                            val path = key.substringAfter(':')
-                            Text(if (volume == "external_primary") stringResource(R.string.storage_internal_path, path) else "$volume · $path", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                if (options.isEmpty()) item { Text(stringResource(R.string.album_no_folders), Modifier.padding(vertical = 20.dp)) }
-            }
-        } },
-        confirmButton = { TextButton(onClick = { onSave(keys) }) { Text(stringResource(R.string.album_save_links)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
-}
-
-/** Include useful ancestors without offering a storage volume or a legacy mount root. */
-private fun folderAndParents(key: String): List<String> {
-    val separator = key.indexOf(':')
-    if (separator <= 0 || !key.endsWith('/')) return listOf(key)
-    val volume = key.substring(0, separator)
-    val path = key.substring(separator + 1).trimEnd('/')
-    val segments = path.split('/').filter { it.isNotBlank() }
-    if (segments.isEmpty()) return emptyList()
-    if (segments.first() == "bucket") return listOf(key)
-    val legacy = path.startsWith('/')
-    val storageRootSize = if (!legacy) 0 else when {
-        segments.take(2) == listOf("storage", "emulated") -> 3
-        segments.first() == "storage" -> 2
-        segments.first() == "sdcard" -> 1
-        else -> segments.indexOfFirst { it.equals("DCIM", true) || it.equals("Pictures", true) }
-            .takeIf { it >= 0 } ?: (segments.size - 1)
-    }
-    if (legacy && segments.size <= storageRootSize) return emptyList()
-    val firstFolderSize = (storageRootSize + 1).coerceAtMost(segments.size)
-    return (firstFolderSize..segments.size).map { count ->
-        "$volume:${if (legacy) "/" else ""}${segments.take(count).joinToString("/")}/"
-    }
 }
 
 @Composable
@@ -1198,23 +1144,30 @@ private fun PageBarsFollowTheme() {
 @Composable
 private fun navigationBarBottom(): Dp = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
+/**
+ * Choosing an album's cover: the album's photos, the cover ringed and labelled where it is, and the page opens at it.
+ * A tap makes a photo the cover at once and the page stays, so another tap changes it again; Back leaves. Until a
+ * photo is chosen, and again when the chosen one leaves the album, the cover is the album's newest photo.
+ */
 @Composable
-private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, layout: PhotoLayout, onColumnsChange: (Int) -> Unit, onDismiss: () -> Unit, onChoose: (String?) -> Unit) {
+private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, layout: PhotoLayout, onColumnsChange: (Int) -> Unit, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
     val contents = remember(album, photos) { album.photos(photos) }
+    val coverUri = remember(album, photos) { album.coverPhoto(photos)?.uri }
+    val coverLabel = stringResource(R.string.cover_title)
     // Slides up like adding photos, the bin and Settings.
     GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
         PageBarsFollowTheme()
         Surface(Modifier.fillMaxSize().testTag("album-cover-picker")) {
             Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.cover_cancel)) }
+                // The same header as the bin's and Settings'.
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
                     Text(stringResource(R.string.cover_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 }
-                Text(stringResource(R.string.cover_message, album.name), Modifier.padding(horizontal = 22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { onChoose(null) }, modifier = Modifier.padding(horizontal = 14.dp)) { Text(stringResource(R.string.cover_reset)) }
                 if (contents.isEmpty()) EmptyState(Icons.Outlined.PhotoLibrary, stringResource(R.string.cover_empty_title), stringResource(R.string.cover_empty_message))
-                else PhotoGrid(contents, setOfNotNull(album.coverUri), { onChoose(it.uri) }, { onChoose(it.uri) }, Modifier.weight(1f),
-                    columns = columns, layout = layout, onColumnsChange = onColumnsChange, bottomContentPadding = 18.dp + navigationBarBottom())
+                else PhotoGrid(contents, emptySet(), { onChoose(it.uri) }, { onChoose(it.uri) }, Modifier.weight(1f),
+                    columns = columns, layout = layout, onColumnsChange = onColumnsChange, bottomContentPadding = 18.dp + navigationBarBottom(),
+                    badge = { if (it.uri == coverUri) coverLabel else null }, markedUri = coverUri)
             }
         }
     }

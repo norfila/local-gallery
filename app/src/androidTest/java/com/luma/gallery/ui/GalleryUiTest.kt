@@ -602,7 +602,38 @@ class GalleryUiTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun albumThumbnailCanBeChosenAndResetAndBothChoicesPersist() {
+    @Test fun aTapOnTheLinkedFoldersPageLinksAndUnlinksAFolderAtOnce() {
+        compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("Add selection to album").performClick()
+        compose.onNodeWithText("Create new album").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Album name")).performTextInput(albumName)
+        compose.onNodeWithText("Create & add").performClick()
+        compose.waitUntil(10_000) { LibraryStore(context).use { store -> store.albums().any { it.name == albumName } } }
+        bottomNavigation("Albums").performClick()
+        compose.onNodeWithText(albumName).performClick()
+        compose.onNodeWithContentDescription("Album options").performClick()
+        compose.onNodeWithText("Linked folders").performClick()
+        compose.onNodeWithTag("linked-folders-page").assertIsDisplayed()
+        assertSlidesUp("linked-folders-page")
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("linked-folders-page"))).assertIsDisplayed()
+        // The test photos are in Pictures/Gallery QA, which may sit inside a Pictures folder that is still closed.
+        val folder = hasText("Gallery QA") and hasAnyAncestor(hasTestTag("linked-folders-page"))
+        if (compose.onAllNodes(folder).fetchSemanticsNodes().isEmpty()) compose.onNodeWithContentDescription("Show the subfolders of Pictures").performClick()
+        compose.onNode(folder).assertIsOff().performClick()
+        compose.onNode(folder).assertIsOn()
+        compose.waitUntil(10_000) { linkedKeys().any { it.endsWith("Pictures/Gallery QA/") } }
+        capture("linked-folders")
+        // The page stays open, and a second tap unlinks the folder again.
+        compose.onNode(folder).performClick()
+        compose.onNode(folder).assertIsOff()
+        compose.waitUntil(10_000) { linkedKeys().isEmpty() }
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("linked-folders-page"))).performClick()
+        compose.onNodeWithTag("linked-folders-page").assertDoesNotExist()
+    }
+
+    private fun linkedKeys(): Set<String> = LibraryStore(context).use { store -> store.albums().firstOrNull { it.name == albumName }?.folderKeys.orEmpty() }
+
+    @Test fun albumCoverIsMarkedAndATapChangesItAndItPersists() {
         compose.onNodeWithContentDescription("gallery-qa-alpine.jpg").performTouchInput { longClick() }
         compose.onNodeWithContentDescription("gallery-qa-coast.jpg").performClick()
         compose.onNodeWithContentDescription("Add selection to album").performClick()
@@ -643,8 +674,18 @@ class GalleryUiTest {
         capture("widget-sizes")
         compose.onNodeWithText("Cancel").performClick()
         openThumbnailPicker()
+        // Before one is chosen the cover is the album's newest photo, and it is marked as the cover. (A tile is clickable, so
+        // its picture's name and its mark belong to one node.)
+        val markedCover = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Album cover") and hasAnyAncestor(isDialog())
+        compose.onAllNodes(markedCover).assertCountEquals(1)
+        // A tap makes a photo the cover at once, marks it and leaves the page open.
         compose.onNode(hasContentDescription("gallery-qa-coast.jpg") and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { LibraryStore(context).use { it.albums().first { album -> album.name == albumName }.coverUri == images[1].toString() } }
+        compose.waitUntil(5_000) { compose.onAllNodes(markedCover and hasContentDescription("gallery-qa-coast.jpg")).fetchSemanticsNodes().size == 1 }
+        compose.onAllNodes(markedCover).assertCountEquals(1)
+        compose.onAllNodesWithTag("album-cover-picker").assertCountEquals(1)
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("album-cover-picker").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithContentDescription("Back to albums").performClick()
         capture("album-custom-cover")
         compose.onNodeWithText(albumName).performClick()
@@ -652,17 +693,11 @@ class GalleryUiTest {
         compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Album options").fetchSemanticsNodes().isNotEmpty() }
         LibraryStore(context).use { assertEquals(images[1].toString(), it.albums().first { album -> album.name == albumName }.coverUri) }
         openThumbnailPicker()
-        compose.onNode(hasContentDescription("gallery-qa-coast.jpg") and hasAnyAncestor(isDialog())).assert(hasContentDescription("Selected"))
+        val markedAfterRestart = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Album cover") and hasAnyAncestor(isDialog())
+        compose.waitUntil(5_000) { compose.onAllNodes(markedAfterRestart and hasContentDescription("gallery-qa-coast.jpg")).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("Reset automatic cover").assertDoesNotExist()
         capture("album-cover-picker")
-        compose.onNodeWithText("Reset automatic cover").performClick()
-        compose.waitUntil(10_000) { LibraryStore(context).use { it.albums().first { album -> album.name == albumName }.coverUri == null } }
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("album-cover-picker").fetchSemanticsNodes().isEmpty() }
-        compose.activityRule.scenario.recreate()
-        compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Album options").fetchSemanticsNodes().isNotEmpty() }
-        LibraryStore(context).use { assertNull(it.albums().first { album -> album.name == albumName }.coverUri) }
-        openThumbnailPicker()
-        compose.onNodeWithContentDescription("Selected").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Cancel thumbnail selection").performClick()
+        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
     }
 
     @Test fun foregroundLibraryAutomaticallyAddsAndRemovesMediaStoreImages() {
@@ -977,8 +1012,8 @@ class GalleryUiTest {
     private fun openThumbnailPicker() {
         compose.onNodeWithContentDescription("Album options").performClick()
         capture("album-settings")
-        compose.onNodeWithText("Choose album thumbnail").performClick()
-        compose.onNodeWithText("Album thumbnail").assertExists()
+        compose.onNodeWithText("Choose album cover").performClick()
+        compose.onAllNodesWithText("Album cover").onFirst().assertExists()
         assertSlidesUp("album-cover-picker")
     }
 

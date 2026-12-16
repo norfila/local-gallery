@@ -4,27 +4,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import com.luma.gallery.data.Photo
 import com.luma.gallery.data.PhotoLayout
 import com.luma.gallery.data.ThemeMode
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class PhotoGridTest {
     @get:Rule val compose = createComposeRule()
@@ -49,6 +49,26 @@ class PhotoGridTest {
         val landscape = compose.onNodeWithTag("photo-tile-1").fetchSemanticsNode().boundsInRoot
         assertEquals(portrait.width * 2, portrait.height, 2f)
         assertEquals(landscape.width / 2, landscape.height, 2f)
+    }
+
+    /** A marked photo far down (an album's cover) is ringed and in view when the grid opens; one near the top leaves it as it is. */
+    @Test fun aMarkedPhotoFarDownIsInViewWhenTheGridOpens() {
+        val photos = (1..90).map { photo(it) }
+        val marked = mutableStateOf(photos[80].uri)
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) {
+            PhotoGrid(photos, emptySet(), {}, {}, Modifier.fillMaxSize(), groupByMonth = false, markedUri = marked.value,
+                badge = { if (it.uri == marked.value) "Album cover" else null })
+        } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("photo-tile-81").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Album cover"))
+        compose.onNodeWithTag("photo-tile-1").assertDoesNotExist()
+        // Marked later, by a tap, the grid stays where it is.
+        marked.value = photos[78].uri
+        compose.waitForIdle()
+        compose.onNodeWithTag("photo-tile-79").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Album cover"))
+        compose.onNodeWithTag("photo-tile-81").assertIsDisplayed()
     }
 
     @Test fun monthCheckboxSelectsOnlyThatMonthAndKeepsOtherMonths() {

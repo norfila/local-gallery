@@ -211,7 +211,8 @@ internal fun AlbumOptionsSheet(album: Album?, onDismiss: () -> Unit, onRename: (
             Spacer(Modifier.height(6.dp))
             SettingsAction(stringResource(R.string.album_rename), null, Icons.Outlined.Edit, onClick = { onRename(album) })
             SettingsAction(stringResource(R.string.album_choose_thumbnail), null, Icons.Outlined.Image, onClick = { onCover(album) })
-            SettingsAction(stringResource(R.string.album_linked_folders), pluralStringResource(R.plurals.folder_count, album.folderKeys.size, album.folderKeys.size),
+            SettingsAction(stringResource(R.string.album_linked_folders),
+                if (album.folderKeys.isEmpty()) stringResource(R.string.linked_folders_none) else album.folderKeys.map(::folderName).sorted().joinToString(),
                 Icons.Outlined.FolderOpen, onClick = { onFolders(album) })
             SettingsAction(stringResource(R.string.album_add_widget), stringResource(R.string.album_add_widget_subtitle), Icons.Outlined.Widgets, onClick = { onWidget(album) })
             SettingsAction(stringResource(R.string.album_delete), stringResource(R.string.album_delete_subtitle), Icons.Outlined.DeleteOutline, destructive = true, onClick = { onDelete(album) })

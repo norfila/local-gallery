@@ -392,9 +392,15 @@
         <item quantity="one">%d Foto hinzufügen</item>
         <item quantity="other">%d Fotos hinzufügen</item>
     </plurals>
-    <string name="album_linked_folders_message">Nimmt aktuelle und künftige Fotos aus einem Ordner und seinen Unterordnern auf. Dateien bleiben, wo sie sind.</string>
+    <string name="album_linked_folders_message">Ein angehakter Ordner bringt seine Fotos und alle Unterordner ins Album, auch neue. Die Dateien bleiben, wo sie sind.</string>
     <string name="album_no_folders">Noch keine zugänglichen Ordner. Erlaube den Fotozugriff in den App-Einstellungen.</string>
-    <string name="album_save_links">Verknüpfungen speichern</string>
+    <string name="linked_folders_none">Keine</string>
+    <string name="linked_folders_search">Ordner suchen</string>
+    <string name="linked_folders_none_found">Kein Ordner heißt so.</string>
+    <string name="linked_folders_show_subfolders">Unterordner von %s zeigen</string>
+    <string name="linked_folders_hide_subfolders">Unterordner von %s ausblenden</string>
+    <string name="linked_folder_through">%1$s · über %2$s im Album</string>
+    <string name="linked_folder_holding">%1$s · %2$s im Album</string>
     <string name="albums_empty_title">Platz für eine Sammlung.</string>
     <string name="albums_empty_message">Ein Wochenende weg. Deine besten Bilder. Verknüpfe Fotos und ganze Ordner, ohne etwas zu verschieben.</string>
     <string name="albums_empty_action">Erstes Album erstellen</string>
@@ -402,10 +408,7 @@
     <string name="picker_add">Hinzufügen (%d)</string>
     <string name="picker_empty_title">Keine Fotos verfügbar.</string>
     <string name="picker_empty_message">Erlaube den Fotozugriff in den App-Einstellungen und füge dann Fotos zu diesem Album hinzu.</string>
-    <string name="cover_cancel">Albumbild-Auswahl abbrechen</string>
     <string name="cover_title">Albumbild</string>
-    <string name="cover_message">Wähle ein Foto aus %s.</string>
-    <string name="cover_reset">Automatisches Albumbild verwenden</string>
     <string name="cover_empty_title">Zuerst Fotos hinzufügen</string>
     <string name="cover_empty_message">Die Fotos deines Albums erscheinen hier als Vorschaubilder.</string>
     <string name="widget_pin_manually">Wähle „Gallery-Album %s“ in der Widget-Auswahl deines Launchers.</string>
