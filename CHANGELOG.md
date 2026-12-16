@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.26.0] - 2026-12-16
+
+### Added
+- Albums:
+  - Inside an album, the view name in the info line switches between All items, Photos, Videos and Folders. Each album remembers the view you chose.
+  - Linked folders open on a page of their own. Each folder shows its newest photo and how many it holds, biggest first, with subfolders inside their folder; a tap links or unlinks it at once. A search appears when there are many folders.
+- Folders, albums and countries share one arrangement: grid or list, how many per row, rounded or square corners, and whether the number of items shows. It opens from the button beside the title on each of these pages.
+- Navigation bar: **Settings / Navigation bar** lets you drag the pages into any order, Library included.
+- Album widget: the widget's settings (touch and hold it, then the settings or edit button) have **Show album name**. Switched off, that widget shows only the picture.
+- Map: the map type opens as a card with a small drawing of each type, and the credits open from the (i), which also holds "Map & privacy".
+
+### Changed
+- Album covers stay sharp, also from large photos, and appear as fast as the other pictures: Gallery keeps a small copy on the phone.
+- Choosing an album cover: the page opens at the current cover and marks it with a ring and a label; a tap sets the cover and the page stays open. The photos show without stars, hearts or location pins there.
+- Notes at the bottom of the screen are small cards that fit their text, also on tablets, and can be swiped away. They now show above an open photo too and replace Android's grey bubbles.
+- The bin: with items selected, Restore and Delete forever are in the bar at the bottom, as in the library, so the count at the top has room.
+- Map:
+  - Floating buttons replace the bar at the bottom.
+  - Full screen widens the map in place, and the map is kept once opened, so going back to it is instant.
+  - With only photos set to turn, the full-screen map turns with the phone too.
+- Statistics show at once and the countries follow. Each place's country is kept on the phone, so only new places are looked up.
+- The Countries page shows its countries like albums, without the two lines of text under the title.
+- The album widget has 18 dp corners, like the widgets of the other Norfila apps.
+- "Add photos" and "Choose album cover" slide up like Settings and reach the edges of the screen.
+
+### Fixed
+- Delete forever in the bin asked nothing when Gallery was allowed to manage media, because Android then skips its own question. Gallery asks itself in that case.
+- The note after syncing favorites with Android showed twice.
+
 ## [0.25.0] - 2026-12-14
 
 ### Added
