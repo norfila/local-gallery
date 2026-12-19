@@ -16,10 +16,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -35,18 +41,28 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.luma.gallery.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 /** What a note says: an optional [title] above the [message], an [icon] and an optional action. */
 internal class GalleryNoteVisuals(
-    override val message: String,
+    message: String,
     val title: String? = null,
     val icon: ImageVector = Icons.Outlined.Info,
-    override val actionLabel: String? = null,
+    actionLabel: String? = null,
     override val duration: SnackbarDuration = if (actionLabel == null) SnackbarDuration.Short else SnackbarDuration.Long,
 ) : SnackbarVisuals {
+    /** The text and the action; a note on screen can be given new ones (see [CountingNote]). */
+    var text by mutableStateOf(message)
+    var action by mutableStateOf(actionLabel)
+    override val message: String get() = text
+    override val actionLabel: String? get() = action
     override val withDismissAction: Boolean get() = false
 }
 
@@ -60,6 +76,76 @@ internal object NoteIcons {
 /** Shows a note in the app's own design; see [GalleryNote]. */
 internal suspend fun SnackbarHostState.showNote(message: String, title: String? = null, icon: ImageVector = NoteIcons.Info,
     action: String? = null): SnackbarResult = showSnackbar(GalleryNoteVisuals(message, title, icon, action))
+
+/** How long a [CountingNote] stays, unless Android's accessibility settings ask for longer. */
+private const val COUNTING_NOTE_MILLIS = 2500L
+
+/**
+ * A note for something often done several times in a row, such as deleting photos one after another. While it is on
+ * screen (or waiting for its turn), the next time adds its count to it instead of queueing a note of its own, and its
+ * time starts again; it stays a little shorter than other notes. Its action, if any, gets every item the note has counted
+ * that it applies to, such as Undo for the photos that went to the bin.
+ */
+internal class CountingNote<T>(private val scope: CoroutineScope, private val host: SnackbarHostState, private val icon: ImageVector,
+                               private val onAction: (List<T>) -> Unit, private val timeout: (action: Boolean) -> Long) {
+    private var visuals: GalleryNoteVisuals? = null
+    private var showing: Job? = null
+    private var timer: Job? = null
+    private var total = 0
+    private var actionItems = emptyList<T>()
+
+    /** Puts the note away at once, also while it waits for its turn. */
+    fun dismiss() {
+        timer?.cancel()
+        showing?.cancel()
+    }
+
+    /**
+     * Adds [count] to the note on screen, or shows a new one; [text] says the total. The note offers [action] once
+     * any of the items it counted are [actionItems].
+     */
+    fun add(count: Int, action: String? = null, items: List<T> = emptyList(), text: (Int) -> String) {
+        val shown = visuals
+        val note = if (shown != null && showing?.isActive == true) {
+            total += count
+            actionItems = actionItems + items
+            shown.also { it.text = text(total) }
+        } else {
+            total = count
+            actionItems = items
+            GalleryNoteVisuals(text(total), icon = icon, duration = SnackbarDuration.Indefinite).also { fresh ->
+                visuals = fresh
+                showing = scope.launch {
+                    if (host.showSnackbar(fresh) == SnackbarResult.ActionPerformed) {
+                        timer?.cancel()
+                        onAction(actionItems)
+                    }
+                }
+            }
+        }
+        note.action = action?.takeIf { actionItems.isNotEmpty() }
+        timer?.cancel()
+        timer = scope.launch {
+            // Counted from when it shows, as it may wait behind another note.
+            snapshotFlow { host.currentSnackbarData?.visuals === note }.first { it }
+            delay(timeout(note.action != null))
+            host.currentSnackbarData?.takeIf { it.visuals === note }?.dismiss()
+        }
+    }
+}
+
+@Composable
+internal fun <T> rememberCountingNote(host: SnackbarHostState, icon: ImageVector, onAction: (List<T>) -> Unit = {}): CountingNote<T> {
+    val scope = rememberCoroutineScope()
+    val accessibility by rememberUpdatedState(LocalAccessibilityManager.current)
+    val currentOnAction by rememberUpdatedState(onAction)
+    return remember(host, icon) {
+        CountingNote<T>(scope, host, icon, { items -> currentOnAction(items) }) { action ->
+            accessibility?.calculateRecommendedTimeoutMillis(COUNTING_NOTE_MILLIS, containsIcons = true, containsText = true,
+                containsControls = action) ?: COUNTING_NOTE_MILLIS
+        }
+    }
+}
 
 /**
  * Notes from places that have no note area of their own (opening another app, setting the wallpaper, a photo another

@@ -120,6 +120,11 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var error by mutableStateOf<String?>(null)
         private set
     private var scan: Job? = null
+    /**
+     * Items just deleted, each with the number of the latest scan at that moment. A scan that read the library before
+     * the delete could still show them; they stay out of every list until a scan started after the delete has read it.
+     */
+    private val removedUris = HashMap<String, Long>()
     /** What Android reported when the latest scan started (see [LibraryStamp]); null makes the next return scan again. */
     private var scanStamp: LibraryStamp? = null
     private var resumeCheck: Job? = null
@@ -209,6 +214,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     /** Hide deleted items at once; the following refresh confirms the change from storage. */
     fun removeFromLibrary(uris: Set<String>) {
+        uris.forEach { removedUris[it] = scanGeneration }
+        // The hidden files found earlier may include deleted ones; every later scan looks again.
+        HiddenFileScanner.invalidate()
         viewModelScope.launch {
             libraryMutex.withLock {
                 val source = photos
@@ -216,6 +224,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             }
             refreshLibrary(forceMetadata = false, forceHiddenScan = true)
         }
+    }
+
+    /** Items put back from Android's bin (Undo): they may show again at once, and the next scan lists them. */
+    fun restoreToLibrary(uris: Set<String>) {
+        removedUris.keys.removeAll(uris)
+        refresh()
     }
 
     private var countriesPrepared = false
@@ -262,12 +276,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                     val indexed = media.loadPhotos().withCachedDetails(fromCache).withKnownDetails()
                     // Show the library before walking storage for hidden media. While hidden items are
                     // shown, keep the current list until the walk finishes so the Hidden page never empties.
-                    if (!hiddenShown) { publishPhotos(indexed); libraryListed = true }
+                    if (!hiddenShown) { publishPhotos(indexed, generation); libraryListed = true }
                     indexed to media.loadHiddenPhotos(indexed, forceHiddenScan).withCachedDetails(fromCache).withKnownDetails()
                 } finally { scanningHidden = false }
+                // This scan read the library after the deletes noted before it started: storage itself leaves them out now.
+                removedUris.values.removeAll { it < generation }
                 val initial = if (hidden.isEmpty()) visible
                     else (visible + hidden).sortedWith(compareByDescending<Photo> { it.dateTaken }.thenBy { it.uri })
-                if (hiddenShown || hidden.isNotEmpty()) publishPhotos(initial)
+                if (hiddenShown || hidden.isNotEmpty()) publishPhotos(initial, generation)
                 val enriched = initial.toMutableList()
                 // Newest first, as the grid shows them, and several at a time: most of a read is spent waiting for
                 // Android to open the file, so the readers overlap well. Every reader resumes on the main thread, so
@@ -302,7 +318,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                                         unpublished = false
                                         // A copy each time: publishing the list that is still being filled in would be
                                         // the same object as last time, so the screen would not notice the newer details.
-                                        publishPhotos(enriched.toList())
+                                        publishPhotos(enriched.toList(), generation)
                                     }
                                 }
                             }
@@ -313,7 +329,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                     if (unsaved.isNotEmpty()) withContext(NonCancellable) { media.saveMetadata(unsaved.toList()) }
                 }
                 loaded = initial.size
-                if (unpublished) publishPhotos(enriched.toList())
+                if (unpublished) publishPhotos(enriched.toList(), generation)
                 prepareCountries()
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) {
@@ -330,9 +346,16 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun publishPhotos(source: List<Photo>) {
+    /**
+     * Shows [source] as the library. A scan passes its [generation]: once a newer scan has started, its list is out of
+     * date and is dropped, also when it was cancelled at a moment it could not notice.
+     */
+    private suspend fun publishPhotos(source: List<Photo>, generation: Long? = null) {
         libraryMutex.withLock {
-            val shown = source.map { it.withFavorite() }
+            if (generation != null && generation != scanGeneration) return
+            val current = if (removedUris.isEmpty()) source
+                else source.filterNot { it.uri in removedUris || it.libraryUri?.let(removedUris::containsKey) == true }
+            val shown = current.map { it.withFavorite() }
             photos = shown
             readingDetails = indexing && shown.any { !it.metadataLoaded }
             AlbumWidgetProvider.shareLibrary(shown)

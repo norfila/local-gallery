@@ -40,6 +40,11 @@ class MediaBin(context: Context) {
     fun restoreRequest(items: List<BinItem>): IntentSender =
         MediaStore.createTrashRequest(resolver, items.map { Uri.parse(it.photo.uri) }, false).intentSender
 
+    /** Puts photos just moved to the bin back (Undo). */
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun untrashRequest(photos: List<Photo>): IntentSender =
+        MediaStore.createTrashRequest(resolver, photos.mapNotNull(::mediaStoreUri), false).intentSender
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun deleteForeverRequest(items: List<BinItem>): IntentSender =
         MediaStore.createDeleteRequest(resolver, items.map { Uri.parse(it.photo.uri) }).intentSender

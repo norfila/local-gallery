@@ -29,6 +29,39 @@ import com.luma.gallery.data.Photo
 import kotlinx.coroutines.launch
 
 /**
+ * Puts photos that were just moved to Android's bin back (Undo after a delete). Android may ask first, as for the delete;
+ * [onRestored] gets the URIs it put back. Photos that never went to the bin are left out.
+ */
+@Composable
+internal fun rememberBinRestore(onRestored: (Set<String>) -> Unit, onMessage: (String) -> Unit): (List<Photo>) -> Unit {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val bin = remember(context) { MediaBin(context) }
+    val currentOnRestored by rememberUpdatedState(onRestored)
+    val currentOnMessage by rememberUpdatedState(onMessage)
+    var restoring by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val uris = restoring
+        restoring = emptySet()
+        if (result.resultCode == Activity.RESULT_OK) currentOnRestored(uris)
+    }
+    return remember(bin) {
+        { photos: List<Photo> ->
+            val binned = photos.filter(bin::canBin)
+            if (binned.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                restoring = binned.mapTo(HashSet()) { it.uri }
+                try {
+                    consent.launch(IntentSenderRequest.Builder(bin.untrashRequest(binned)).build())
+                } catch (_: Exception) {
+                    restoring = emptySet()
+                    currentOnMessage(resources.getString(R.string.delete_unavailable))
+                }
+            }
+        }
+    }
+}
+
+/**
  * One entry point for deleting from the grid or the viewer. Android 11+ moves library items to
  * the system bin after its own confirmation. Items that cannot be binned (older Android, hidden
  * files read outside MediaStore) are deleted permanently after Gallery's confirmation.

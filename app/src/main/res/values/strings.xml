@@ -352,7 +352,7 @@
         <item quantity="one">%d item moved to folder</item>
         <item quantity="other">%d items moved to folder</item>
     </plurals>
-    <string name="move_undo">Undo</string>
+    <string name="action_undo">Undo</string>
     <string name="move_undone">Moved back</string>
     <plurals name="move_undo_failed">
         <item quantity="one">%d item could not be moved back</item>

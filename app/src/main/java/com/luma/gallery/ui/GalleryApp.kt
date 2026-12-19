@@ -260,9 +260,18 @@ fun GalleryApp(
     fun androidAsked() {
         if (MediaManagement.supported && !MediaManagement.granted(context) && !preferences.mediaManagementOffered()) offerMediaManagement = true
     }
+    // Photos deleted one after another share one note that counts them, rather than a queue of notes. Its Undo puts
+    // back those that went to Android's bin.
+    val restoreFromBin = rememberBinRestore(onRestored = model::restoreToLibrary,
+        onMessage = { message -> scope.launch { snackbar.showNote(message, icon = NoteIcons.Problem) } })
+    val deleteNote = rememberCountingNote<Photo>(snackbar, Icons.Outlined.DeleteOutline, onAction = restoreFromBin)
+    // A photo opened afterwards would cover the note, which then showed again on the way back; it goes away instead.
+    val viewerOpen = viewerUri != null
+    LaunchedEffect(viewerOpen) { if (viewerOpen) deleteNote.dismiss() }
     val deletePhotos = rememberDeleteAction(
         onDeleted = { uris ->
             if (uris.isNotEmpty()) {
+                val binned = model.photos.filter { it.uri in uris && MediaBin.supported && mediaStoreUri(it) != null }
                 // Library items go to the bin through Android's window; hidden files are deleted without it.
                 if (MediaBin.supported && model.photos.any { it.uri in uris && !it.hidden }) androidAsked()
                 model.removeFromLibrary(uris)
@@ -279,9 +288,8 @@ fun GalleryApp(
                     }
                     viewerUris = remaining
                 }
-                scope.launch {
-                    snackbar.showNote(resources.getQuantityString(if (MediaBin.supported) R.plurals.moved_to_bin else R.plurals.deleted_count, uris.size, uris.size),
-                        icon = Icons.Outlined.DeleteOutline)
+                deleteNote.add(uris.size, resources.getString(R.string.action_undo), binned) { total ->
+                    resources.getQuantityString(if (MediaBin.supported) R.plurals.moved_to_bin else R.plurals.deleted_count, total, total)
                 }
             }
         },
@@ -890,7 +898,7 @@ fun GalleryApp(
     // Notes sit in a small window of their own, above the floating navigation or, over an open photo, above its bar.
     GallerySnackbarHost(snackbar, window = true, bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
     moveNote?.let { note ->
-        ActionNote(note.message, stringResource(R.string.move_undo), onAction = { moveNote = null; undoMove(note.origins) }, onDismiss = { moveNote = null },
+        ActionNote(note.message, stringResource(R.string.action_undo), onAction = { moveNote = null; undoMove(note.origins) }, onDismiss = { moveNote = null },
             bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
     }
     // After the Undo note, so the two do not compete.

@@ -350,7 +350,7 @@
         <item quantity="one">%d Element in Ordner verschoben</item>
         <item quantity="other">%d Elemente in Ordner verschoben</item>
     </plurals>
-    <string name="move_undo">Rückgängig</string>
+    <string name="action_undo">Rückgängig</string>
     <string name="move_undone">Zurück verschoben</string>
     <plurals name="move_undo_failed">
         <item quantity="one">%d Element konnte nicht zurück verschoben werden</item>
