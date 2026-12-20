@@ -81,8 +81,15 @@ internal fun AppearanceSection(
             }
         }
     }
-    // Only dark mode has a page to make black; the Dark and System pictures show it.
-    SwitchRow(stringResource(R.string.settings_pure_black), Icons.Outlined.DarkMode, pureBlack, "pure-black", onPureBlack)
+    // Only dark mode has a page to make black; the Dark and System pictures show it. In Light the switch stays where
+    // it is but cannot be used, and in System a line says when it applies.
+    SwitchRow(stringResource(R.string.settings_pure_black), Icons.Outlined.DarkMode, pureBlack, "pure-black", onPureBlack,
+        subtitle = when (mode) {
+            ThemeMode.LIGHT -> stringResource(R.string.settings_pure_black_dark_only)
+            ThemeMode.SYSTEM -> stringResource(R.string.settings_pure_black_system)
+            ThemeMode.DARK -> null
+        },
+        enabled = mode != ThemeMode.LIGHT)
     HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -464,6 +464,11 @@ class GalleryUiTest {
         compose.onNodeWithTag("pure-black").performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.runOnIdle { assertTrue(AppPreferences(context).pureBlack()) }
         compose.onNodeWithTag("pure-black").performClick().assertIsOff()
+        // Light mode has no dark page to make black, so the switch cannot be used there.
+        compose.onNodeWithTag("appearance-light").performScrollTo().performClick()
+        compose.onNodeWithTag("pure-black").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("appearance-system").performScrollTo().performClick()
+        compose.onNodeWithTag("pure-black").performScrollTo().assertIsEnabled()
         // Sharp zoom: on at first, switched off and on again, and remembered.
         compose.onNodeWithTag("sharp-zoom").performScrollTo().assertIsOn().performClick().assertIsOff()
         compose.runOnIdle { assertEquals(false, AppPreferences(context).sharpZoom()) }

@@ -443,6 +443,8 @@
     <string name="settings_mode">Mode</string>
     <string name="settings_colors">Colors</string>
     <string name="settings_pure_black">Pure black</string>
+    <string name="settings_pure_black_dark_only">Only in dark mode.</string>
+    <string name="settings_pure_black_system">When your phone is in dark mode.</string>
     <string name="settings_animations">Animations</string>
     <string name="settings_animations_subtitle">Pages and dialogs open and close smoothly.</string>
     <string name="settings_sharp_zoom">Sharp zoom</string>
@@ -475,7 +477,7 @@
     </plurals>
     <string name="navigation_needs_one">At least one page besides Library</string>
     <string name="navigation_labels">Labels under the icons</string>
-    <string name="navigation_labels_subtitle">Without them the bar is lower</string>
+    <string name="navigation_labels_subtitle">Without them the bar is lower.</string>
     <string name="navigation_size">Size</string>
     <string name="navigation_size_small">Small</string>
     <string name="navigation_size_medium">Medium</string>

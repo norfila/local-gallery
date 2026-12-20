@@ -441,6 +441,8 @@
     <string name="settings_mode">Modus</string>
     <string name="settings_colors">Farben</string>
     <string name="settings_pure_black">Reines Schwarz</string>
+    <string name="settings_pure_black_dark_only">Nur im dunklen Modus.</string>
+    <string name="settings_pure_black_system">Wenn dein Gerät im dunklen Modus ist.</string>
     <string name="settings_animations">Animationen</string>
     <string name="settings_animations_subtitle">Sanfte Übergänge für Seiten und Dialoge.</string>
     <string name="settings_sharp_zoom">Scharfer Zoom</string>
@@ -473,7 +475,7 @@
     </plurals>
     <string name="navigation_needs_one">Mindestens eine Seite neben der Mediathek</string>
     <string name="navigation_labels">Text unter den Symbolen</string>
-    <string name="navigation_labels_subtitle">Ohne Text ist die Leiste niedriger</string>
+    <string name="navigation_labels_subtitle">Ohne Text ist die Leiste niedriger.</string>
     <string name="navigation_size">Größe</string>
     <string name="navigation_size_small">Klein</string>
     <string name="navigation_size_medium">Mittel</string>
