@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.27.0] - 2026-12-20
+
+### Added
+- Deleting: the note after a delete has **Undo**, which puts the photos back from the bin. Android may ask first, as it does for the delete, unless Gallery is allowed to manage media. Items deleted for good (hidden files, Android 10 and older) cannot be undone.
+
+### Changed
+- Photos deleted one after another share one note that counts them ("3 items moved to the bin") instead of a queue of notes, and the note goes after about 2.5 seconds.
+- **Pure black** is greyed out in Light mode, where it changes nothing. In System mode a line says it applies when the phone is in dark mode.
+
+### Fixed
+- A deleted photo could show up in the library again for a while, when the library was being read at the moment of the delete. Tapping it then opened nothing.
+- The note after a delete hid behind a photo opened next and showed again on the way back. It now goes away when a photo is opened.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added
