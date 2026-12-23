@@ -779,7 +779,8 @@ fun GalleryApp(
     if (searchOpen) GallerySearchWorkspace(query, base, onQuery = { query = it }, favorites = model.favoriteFilters,
         onSaveFavorite = model::saveFavoriteFilter, onRenameFavorite = model::renameFavoriteFilter,
         onRemoveFavorite = model::removeFavoriteFilter, onDismiss = { searchOpen = false }, initialAllFilters = fullFiltersInitially)
-    if (binOpen) GalleryDialog(onDismissRequest = { binOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
+    if (binOpen) GalleryDialog(onDismissRequest = { binOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        slideUp = true, returnsAfterRestart = { binOpen }) {
         PageBarsFollowTheme()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             BinScreen(model.photoColumns, model::changePhotoColumns, onChanged = model::refresh, onBack = { binOpen = false },
@@ -788,7 +789,7 @@ fun GalleryApp(
     }
     if (settingsOpen) GallerySettingsPage(model, hasFullPhotoAccess, hasPhotoAccess, hasLocationAccess, hasAllFilesAccess,
         onScan = model::rescan,
-        onPhotos = onRequestPhotos, onLocation = onRequestLocation, onDismiss = { settingsOpen = false })
+        onPhotos = onRequestPhotos, onLocation = onRequestLocation, isOpen = { settingsOpen }, onDismiss = { settingsOpen = false })
     FolderLayoutDialog(folderLayoutOpen, coverArrangement, model::changeFolderColumns, model::changeFolderLayout,
         model::changeRoundedFolderCorners, model::changeShowCoverCounts) { folderLayoutOpen = false }
     HiddenAccessSheet(hiddenAccessOpen, model, hasAllFilesAccess) { hiddenAccessOpen = false }

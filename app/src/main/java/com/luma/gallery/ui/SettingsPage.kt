@@ -78,6 +78,7 @@ internal fun GallerySettingsPage(
     onScan: () -> Unit,
     onPhotos: () -> Unit,
     onLocation: () -> Unit,
+    isOpen: () -> Boolean,
     onDismiss: () -> Unit,
 ) {
     // Its own notes, shown on the page. The library's notes show above every page by themselves, so sharing theirs
@@ -93,7 +94,8 @@ internal fun GallerySettingsPage(
     fun openLink(url: String) {
         runCatching { uriHandler.openUri(url) }.onFailure { scope.launch { snackbar.showNote(noBrowser, icon = NoteIcons.Problem) } }
     }
-    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), slideUp = true) {
+    GalleryDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        slideUp = true, returnsAfterRestart = isOpen) {
         val view = LocalView.current
         val dark = LocalGalleryDarkTheme.current
         SideEffect {

@@ -717,6 +717,8 @@ class GalleryUiTest {
         compose.onNodeWithContentDescription("Back to albums").performClick()
         capture("album-custom-cover")
         compose.onNodeWithText(albumName).performClick()
+        // A restart closes the page for choosing a cover; opened again below, it slides up as if for the first time.
+        openThumbnailPicker()
         compose.activityRule.scenario.recreate()
         compose.waitUntil(15_000) { compose.onAllNodesWithContentDescription("Album options").fetchSemanticsNodes().isNotEmpty() }
         LibraryStore(context).use { assertEquals(images[1].toString(), it.albums().first { album -> album.name == albumName }.coverUri) }

@@ -21,19 +21,24 @@ import com.luma.gallery.R
 /**
  * Compose's [Dialog], with its window animation following the Animations setting: with it off, the window appears and
  * goes at once. With it on, the window has Android's short fade as it opens and closes, or with [slideUp] it slides up
- * from the bottom edge and back down (the full-screen pages Settings and the bin). Use it for every dialog and
+ * from the bottom edge and back down (full-screen pages such as Settings and the bin). Use it for every dialog and
  * full-screen page.
+ *
+ * A page that is open again by itself after the app rebuilt its screen (picking a language does that) passes
+ * [returnsAfterRestart]: true for as long as it is meant to be open. It then fades in where it is instead of sliding
+ * up a second time.
  */
 @Composable
 internal fun GalleryDialog(
     onDismissRequest: () -> Unit,
     properties: DialogProperties = DialogProperties(),
     slideUp: Boolean = false,
+    returnsAfterRestart: () -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
-    // False when the window comes back after the app rebuilt its screen (picking a language does that): it was open
-    // already, so a page that slides up fades in where it is instead of sliding up again.
-    val opening = rememberSaveable(saver = OpeningSaver) { true }
+    // False when the page comes back after a restart. Asked as the state is saved, since a page just closed can still
+    // be composed then: nothing is saved for a page that will not come back, or its next opening would find it.
+    val opening = rememberSaveable(saver = Saver(save = { if (returnsAfterRestart()) false else null }, restore = { it })) { true }
     Dialog(onDismissRequest, properties) {
         WindowAnimationFollowsSetting(
             when {
@@ -45,9 +50,6 @@ internal fun GalleryDialog(
         content()
     }
 }
-
-/** Saved as false: a window that is restored was open before. */
-private val OpeningSaver = Saver<Boolean, Boolean>(save = { false }, restore = { it })
 
 /** Material's [AlertDialog] as a [GalleryDialog]. The parameters are Material's. */
 @Composable

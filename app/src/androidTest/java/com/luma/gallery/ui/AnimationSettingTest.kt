@@ -117,11 +117,41 @@ class AnimationSettingTest {
         compose.runOnIdle { assertEquals("Opened again, Settings slides up", R.style.PageSlideAnimation, reopened.attributes.windowAnimations) }
         compose.onNodeWithContentDescription("Back").performClick()
 
-        compose.onNodeWithContentDescription("Open navigation menu").performClick()
-        drawerItem("Bin").performClick()
+        openBin()
         val bin = windowOf("bin-screen")
         compose.runOnIdle { assertEquals("The bin slides up", R.style.PageSlideAnimation, bin.attributes.windowAnimations) }
         compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    @Test fun aPageClosedJustBeforeARestartSlidesUpWhenOpenedAgain() {
+        openSettings()
+        closeAndRestartAtOnce()
+        openSettings()
+        val settings = settingsWindow()
+        compose.runOnIdle { assertEquals("Settings slides up", R.style.PageSlideAnimation, settings.attributes.windowAnimations) }
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        openBin()
+        closeAndRestartAtOnce()
+        openBin()
+        val bin = windowOf("bin-screen")
+        compose.runOnIdle { assertEquals("The bin slides up", R.style.PageSlideAnimation, bin.attributes.windowAnimations) }
+        compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    /** Leaves the open page and rebuilds the screen before the next frame, so the page is closed but not yet gone. */
+    private fun closeAndRestartAtOnce() {
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.activityRule.scenario.recreate()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    private fun openBin() {
+        compose.onNodeWithContentDescription("Open navigation menu").performClick()
+        drawerItem("Bin").performClick()
+        compose.onNodeWithTag("bin-screen").assertExists()
     }
 
     private fun openSettings() {
