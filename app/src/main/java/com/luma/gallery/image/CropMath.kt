@@ -14,6 +14,7 @@ internal data class CropRect(val left: Float = 0f, val top: Float = 0f, val righ
 
     /** The same area after the image turns 90° clockwise. */
     fun turnedClockwise() = CropRect(1f - bottom, left, 1f - top, right)
+    fun turnedCounterclockwise() = CropRect(top, 1f - right, bottom, 1f - left)
 }
 
 /** Shapes the crop can be locked to; FREE resizes each side on its own. */

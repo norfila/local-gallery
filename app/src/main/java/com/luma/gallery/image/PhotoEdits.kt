@@ -1,12 +1,14 @@
 package com.luma.gallery.image
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.ColorSpace
+import android.graphics.Gainmap
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -14,40 +16,41 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import android.system.Os
-import android.system.OsConstants
+import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.exifinterface.media.ExifInterface
 import com.luma.gallery.R
-import com.luma.gallery.data.UserMessageException
-import com.luma.gallery.data.Photo
 import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** An editing failure with a message for the user, in the user's language. */
 internal class EditException(@StringRes val messageRes: Int, cause: Throwable? = null) : IOException(null, cause)
 
-/** Pen coordinates and width belong to the oriented source, so every edit stays aligned. */
-internal data class InkPoint(val x: Float, val y: Float)
-internal data class InkStroke(val points: List<InkPoint>, val color: Int, val width: Float)
-
-/** The crop is a part of the image as turned by [quarterTurns]; [ratio] only locks its shape while it is adjusted. */
+/**
+ * The image is turned by [quarterTurns], then [mirrored]; the crop is a part of the result. [ratio] only locks its shape
+ * while it is adjusted. Colours go under the strokes, the texts on top of them.
+ */
 internal data class PhotoEdits(
     val quarterTurns: Int = 0,
     val crop: CropRect = CropRect(),
     val ratio: CropRatio = CropRatio.FREE,
     val strokes: List<InkStroke> = emptyList(),
+    val mirrored: Boolean = false,
+    val adjust: PhotoAdjust = PhotoAdjust(),
+    val look: PhotoLook = PhotoLook.NONE,
+    val lookStrength: Int = 100,
+    val texts: List<PhotoText> = emptyList(),
 ) {
-    /** Turns 90° clockwise; the crop follows the photo and a locked shape turns with it. */
-    fun turned() = copy(quarterTurns = (quarterTurns + 1) % 4, crop = crop.turnedClockwise(), ratio = ratio.turned)
+    /** Turns 90° as seen on the screen; the crop follows the photo and a locked shape turns with it. */
+    fun turned(clockwise: Boolean = true) = copy(quarterTurns = (quarterTurns + if (clockwise != mirrored) 1 else 3) % 4,
+        crop = if (clockwise) crop.turnedClockwise() else crop.turnedCounterclockwise(), ratio = ratio.turned)
+
+    /** Swaps left and right as seen on the screen; the crop stays on the same part of the photo. */
+    fun flipped() = copy(mirrored = !mirrored, crop = CropRect(1f - crop.right, crop.top, 1f - crop.left, crop.bottom))
 }
 
 internal class EditGeometry(val width: Int, val height: Int, edits: PhotoEdits) {
@@ -61,6 +64,7 @@ internal class EditGeometry(val width: Int, val height: Int, edits: PhotoEdits) 
             3 -> floatArrayOf(0f, 1f, 0f, -1f, 0f, width.toFloat(), 0f, 0f, 1f)
             else -> floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         })
+        if (edits.mirrored) postConcat(Matrix().apply { setScale(-1f, 1f, rotatedWidth / 2f, 0f) })
     }
     val crop = RectF(edits.crop.left * rotatedWidth, edits.crop.top * rotatedHeight,
         edits.crop.right * rotatedWidth, edits.crop.bottom * rotatedHeight)
@@ -73,6 +77,14 @@ internal class EditGeometry(val width: Int, val height: Int, edits: PhotoEdits) 
             (canvasWidth + viewWidth) / 2f, (canvasHeight + viewHeight) / 2f)
     }
 
+    /** Where a point of the source is in the [viewport]. */
+    fun viewPoint(point: InkPoint, viewport: RectF): InkPoint {
+        val rotated = floatArrayOf(point.x * width, point.y * height)
+        rotation.mapPoints(rotated)
+        return InkPoint(viewport.left + (rotated[0] - crop.left) / crop.width() * viewport.width(),
+            viewport.top + (rotated[1] - crop.top) / crop.height() * viewport.height())
+    }
+
     fun sourcePoint(x: Float, y: Float, viewport: RectF): InkPoint {
         val rotated = floatArrayOf(
             crop.left + (x - viewport.left) / viewport.width() * crop.width(),
@@ -83,8 +95,19 @@ internal class EditGeometry(val width: Int, val height: Int, edits: PhotoEdits) 
     }
 }
 
+/** The highlighter lets the photo show through. */
+private const val MARKER_ALPHA = 107
+
 /** The preview and JPEG export use this same transform and renderer. */
-internal fun drawPhotoEdits(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits, target: RectF) {
+internal fun drawPhotoEdits(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits, target: RectF) = drawEdited(canvas, bitmap, edits, target) {
+    canvas.drawBitmap(bitmap, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        photoColorMatrix(edits.adjust, edits.look, edits.lookStrength)?.let { colorFilter = ColorMatrixColorFilter(it) }
+    })
+    drawMarks(canvas, bitmap, edits)
+}
+
+/** Calls [draw] with [canvas] in the pixels of [bitmap], turned, mirrored and cropped into [target]. */
+private inline fun drawEdited(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits, target: RectF, draw: () -> Unit) {
     val geometry = EditGeometry(bitmap.width, bitmap.height, edits)
     val save = canvas.save()
     canvas.clipRect(target)
@@ -92,46 +115,97 @@ internal fun drawPhotoEdits(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits, t
     canvas.scale(target.width() / geometry.crop.width(), target.height() / geometry.crop.height())
     canvas.translate(-geometry.crop.left, -geometry.crop.top)
     canvas.concat(geometry.rotation)
-    canvas.drawBitmap(bitmap, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    edits.strokes.forEach { stroke ->
-        if (stroke.points.isEmpty()) return@forEach
-        ink.color = stroke.color
-        ink.strokeWidth = stroke.width * min(bitmap.width, bitmap.height)
-        val first = stroke.points.first()
-        if (stroke.points.size == 1) {
-            ink.style = Paint.Style.FILL
-            canvas.drawCircle(first.x * bitmap.width, first.y * bitmap.height, ink.strokeWidth / 2f, ink)
-            ink.style = Paint.Style.STROKE
-        } else {
-            val path = Path().apply {
-                moveTo(first.x * bitmap.width, first.y * bitmap.height)
-                stroke.points.drop(1).forEach { lineTo(it.x * bitmap.width, it.y * bitmap.height) }
-            }
-            canvas.drawPath(path, ink)
-        }
-    }
+    draw()
     canvas.restoreToCount(save)
 }
 
-internal fun renderPhotoEdits(bitmap: Bitmap, edits: PhotoEdits): Bitmap {
+private fun drawMarks(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits) {
+    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    edits.strokes.forEach { stroke ->
+        ink.color = stroke.color
+        if (stroke.kind == InkKind.MARKER) ink.alpha = MARKER_ALPHA
+        ink.strokeWidth = stroke.thickness(bitmap.width, bitmap.height)
+        stroke.lines(bitmap.width, bitmap.height).forEach { line ->
+            val first = line.firstOrNull() ?: return@forEach
+            if (line.size == 1) {
+                ink.style = Paint.Style.FILL
+                canvas.drawCircle(first.x, first.y, ink.strokeWidth / 2f, ink)
+            } else {
+                ink.style = Paint.Style.STROKE
+                canvas.drawPath(Path().apply {
+                    moveTo(first.x, first.y)
+                    line.drop(1).forEach { lineTo(it.x, it.y) }
+                    if (line.last() == first) close()
+                }, ink)
+            }
+        }
+    }
+    edits.texts.forEach { drawPhotoText(canvas, it, bitmap.width, bitmap.height, edits.mirrored) }
+}
+
+/** With [exact] an Ultra HDR photo that cannot stay one is an error; otherwise it becomes an ordinary picture. */
+internal fun renderPhotoEdits(bitmap: Bitmap, edits: PhotoEdits, exact: Boolean = false): Bitmap {
     val crop = EditGeometry(bitmap.width, bitmap.height, edits).crop
     return Bitmap.createBitmap(max(1, crop.width().roundToInt()), max(1, crop.height().roundToInt()), Bitmap.Config.ARGB_8888).also { output ->
         val canvas = Canvas(output)
         canvas.drawColor(Color.WHITE)
         drawPhotoEdits(canvas, bitmap, edits, RectF(0f, 0f, output.width.toFloat(), output.height.toFloat()))
+        if (Build.VERSION.SDK_INT >= 34) try { output.gainmap = bitmap.gainmap?.edited(edits) } catch (failure: Exception) {
+            if (exact) { output.recycle(); throw failure }
+        }
     }
 }
 
-/** Decode once, apply EXIF orientation, and bound working memory for large camera JPEGs. */
-internal suspend fun loadEditingBitmap(context: Context, uri: Uri): Bitmap = withContext(Dispatchers.IO) {
+/**
+ * Ultra HDR photos carry a second, small picture that says where the screen may shine brighter. It takes the same turns
+ * and crop as the photo; under strokes and texts it goes dark, so that they do not glow in the shape of what they cover.
+ */
+@RequiresApi(34)
+private fun Gainmap.edited(edits: PhotoEdits): Gainmap {
+    val source = gainmapContents
+    val crop = EditGeometry(source.width, source.height, edits).crop
+    val contents = Bitmap.createBitmap(max(1, crop.width().roundToInt()), max(1, crop.height().roundToInt()), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(contents)
+    canvas.drawColor(Color.BLACK)
+    drawEdited(canvas, source, edits, RectF(0f, 0f, contents.width.toFloat(), contents.height.toFloat())) {
+        // A map with one channel is drawn as a mask in the colour of the paint.
+        canvas.drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE })
+        if (edits.strokes.isNotEmpty() || edits.texts.isNotEmpty()) {
+            canvas.saveLayer(null, Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0f, 0f, 0f, 1f) }) })
+            drawMarks(canvas, source, edits)
+            canvas.restore()
+        }
+    }
+    return if (Build.VERSION.SDK_INT >= 36) Gainmap(this, contents) else rebuilt(contents)
+}
+
+/** The same map with other [contents], for Android 14 and 15, which cannot copy one. */
+@RequiresApi(34)
+internal fun Gainmap.rebuilt(contents: Bitmap): Gainmap {
+    val original = this
+    return Gainmap(contents).apply {
+        original.ratioMin.let { setRatioMin(it[0], it[1], it[2]) }
+        original.ratioMax.let { setRatioMax(it[0], it[1], it[2]) }
+        original.gamma.let { setGamma(it[0], it[1], it[2]) }
+        original.epsilonSdr.let { setEpsilonSdr(it[0], it[1], it[2]) }
+        original.epsilonHdr.let { setEpsilonHdr(it[0], it[1], it[2]) }
+        displayRatioForFullHdr = original.displayRatioForFullHdr
+        minDisplayRatioForHdrTransition = original.minDisplayRatioForHdrTransition
+    }
+}
+
+/** The longest side the editor works with. Saving goes back to the photo in full size (see PhotoSaving.kt). */
+internal const val WORKING_SIDE = 4096
+
+/** Decode once, apply EXIF orientation, and bound working memory for large camera JPEGs to [maxSide]. */
+internal suspend fun loadEditingBitmap(context: Context, uri: Uri, maxSide: Int = WORKING_SIDE): Bitmap = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     try {
         if (Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-                val scale = min(1f, 4096f / max(info.size.width, info.size.height))
+                val scale = min(1f, maxSide.toFloat() / max(info.size.width, info.size.height))
                 decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
             }
         } else {
@@ -140,7 +214,7 @@ internal suspend fun loadEditingBitmap(context: Context, uri: Uri): Bitmap = wit
                 ?: throw EditException(R.string.edit_error_open_file)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw EditException(R.string.edit_error_format)
             var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+            while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
             val bitmap = resolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: throw EditException(R.string.edit_error_format)
@@ -160,91 +234,5 @@ internal suspend fun loadEditingBitmap(context: Context, uri: Uri): Bitmap = wit
         }
     } catch (memory: OutOfMemoryError) {
         throw EditException(R.string.edit_error_memory_open, memory)
-    }
-}
-
-internal fun editedCopyName(photo: Photo): String {
-    val stem = photo.name.substringBeforeLast('.').take(70).map { if (it.isLetterOrDigit() || it in "-_ ") it else '_' }.joinToString("").ifBlank { "Photo" }
-    return "${stem}_edited_${System.currentTimeMillis()}.jpg"
-}
-
-/** A new MediaStore item (or an ACTION_CREATE_DOCUMENT result on Android 8/9) is the only write target. */
-internal suspend fun saveEditedCopy(context: Context, photo: Photo, bitmap: Bitmap, edits: PhotoEdits, document: Uri? = null): Uri = withContext(Dispatchers.IO) {
-    if (document != null && document == Uri.parse(photo.uri)) throw UserMessageException(R.string.edit_error_overwrite)
-    val resolver = context.contentResolver
-    if (document != null) rejectOriginalDestination(context, Uri.parse(photo.uri), document)
-    val output = try { renderPhotoEdits(bitmap, edits) } catch (memory: OutOfMemoryError) {
-        throw EditException(R.string.edit_error_memory_save, memory)
-    }
-    var created: Uri? = null
-    try {
-        currentCoroutineContext().ensureActive()
-        val uri = document ?: if (Build.VERSION.SDK_INT >= 29) {
-            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, editedCopyName(photo))
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Gallery")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-                if (photo.dateTaken > 0) put(MediaStore.Images.Media.DATE_TAKEN, photo.dateTaken)
-            }) ?: throw EditException(R.string.edit_error_create)
-        } else throw EditException(R.string.edit_error_location)
-        created = uri
-        resolver.openOutputStream(uri, "w")?.use { stream ->
-            if (!output.compress(Bitmap.CompressFormat.JPEG, 95, stream)) throw EditException(R.string.edit_error_encode)
-        } ?: throw EditException(R.string.edit_error_write)
-        currentCoroutineContext().ensureActive()
-        copyPhotoExif(context, Uri.parse(photo.uri), uri, output.width, output.height)
-        if (document == null && Build.VERSION.SDK_INT >= 29) {
-            if (resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) <= 0)
-                throw EditException(R.string.edit_error_publish)
-        }
-        uri
-    } catch (failure: Throwable) {
-        created?.let { runCatching { resolver.delete(it, null, null) } }
-        throw failure
-    } finally { output.recycle() }
-}
-
-private fun rejectOriginalDestination(context: Context, original: Uri, destination: Uri) {
-    // URI aliases can refer to the same file. Open without truncation and compare the
-    // underlying files before any write or cleanup is allowed to touch the destination.
-    val resolver = context.contentResolver
-    val source = resolver.openFileDescriptor(original, "r") ?: throw EditException(R.string.edit_error_verify)
-    source.use { sourceDescriptor ->
-        val target = resolver.openFileDescriptor(destination, "rw") ?: throw EditException(R.string.edit_error_verify)
-        target.use { targetDescriptor ->
-            val sourceStat = Os.fstat(sourceDescriptor.fileDescriptor)
-            val targetStat = Os.fstat(targetDescriptor.fileDescriptor)
-            val sameFile = OsConstants.S_ISREG(sourceStat.st_mode) && OsConstants.S_ISREG(targetStat.st_mode) &&
-                sourceStat.st_dev == targetStat.st_dev && sourceStat.st_ino == targetStat.st_ino
-            if (sameFile) throw UserMessageException(R.string.edit_error_overwrite)
-        }
-    }
-}
-
-private fun copyPhotoExif(context: Context, original: Uri, copy: Uri, width: Int, height: Int) {
-    // JPEG export bakes orientation into pixels; only copy capture data, not old dimensions,
-    // thumbnails, or XMP regions that could describe the unedited image.
-    runCatching {
-        val tags = arrayOf(ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
-            ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_LENS_MODEL, ExifInterface.TAG_FOCAL_LENGTH,
-            ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, ExifInterface.TAG_EXPOSURE_TIME,
-            ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
-            ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF)
-        val attributes = context.contentResolver.openInputStream(original)?.use { stream ->
-            val exif = ExifInterface(stream)
-            tags.mapNotNull { tag -> exif.getAttribute(tag)?.let { tag to it } }
-        }.orEmpty()
-        context.contentResolver.openFileDescriptor(copy, "rw")?.use { descriptor ->
-            ExifInterface(descriptor.fileDescriptor).apply {
-                attributes.forEach { (tag, value) -> setAttribute(tag, value) }
-                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-                setAttribute(ExifInterface.TAG_IMAGE_WIDTH, width.toString())
-                setAttribute(ExifInterface.TAG_IMAGE_LENGTH, height.toString())
-                setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, width.toString())
-                setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, height.toString())
-                saveAttributes()
-            }
-        }
     }
 }

@@ -195,11 +195,11 @@ internal fun SwitchRow(label: String, icon: ImageVector, checked: Boolean, tag: 
 }
 
 @Composable
-private fun SettingsAction(title: String, subtitle: String?, icon: ImageVector, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
+internal fun SettingsAction(title: String, subtitle: String?, icon: ImageVector, modifier: Modifier = Modifier, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
     ListItem(headlineContent = { Text(title, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .45f)) },
         supportingContent = subtitle?.let { { Text(it) } }, leadingContent = { Icon(icon, null, tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick))
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = enabled, onClick = onClick))
 }
 
 /** What can be done with [album], open while there is one; each action gets the album the sheet shows. */

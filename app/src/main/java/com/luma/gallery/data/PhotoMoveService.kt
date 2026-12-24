@@ -136,6 +136,29 @@ class PhotoMoveService(context: Context) {
     }
 
     /**
+     * Puts a proven copy of [photo] in the bin and leaves the photo itself alone (see [PhotoReplaceService]). Where
+     * Android lets no app create a photo, such as in Download, the copy belongs to Pictures/Gallery instead.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    internal suspend fun copyToBin(photo: Photo): Uri {
+        val from = location(photo)
+        suspend fun copyTo(folder: String) = copyFile(mediaUri(photo), from, folder, photo.isVideo, keepFavorite = false,
+            R.string.replace_needs_locations, R.string.replace_failed)
+        val copy = try { copyTo(from.relativePath) } catch (refused: IllegalArgumentException) {
+            if (refused is UserMessageException) throw refused
+            copyTo("Pictures/Gallery/")
+        }
+        var finished = false
+        try {
+            if (!trash(copy, true)) throw UserMessageException(R.string.replace_failed)
+            finished = true
+            return copy
+        } finally {
+            if (!finished) runCatching { resolver.delete(copy, null, null) }
+        }
+    }
+
+    /**
      * Writes a second file with the bytes and the date of the item at [source] into [target] and proves that it is the
      * same. Android numbers its name when the folder has one like it. Anything that goes wrong, or being cancelled,
      * leaves no copy; the reason is thrown as a [UserMessageException].

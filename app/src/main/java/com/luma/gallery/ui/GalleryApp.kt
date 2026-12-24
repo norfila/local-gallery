@@ -856,17 +856,20 @@ fun GalleryApp(
                 LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)) }
     }
     editingPhoto?.let { original ->
-        PhotoEditor(original, onDismiss = { editingPhoto = null }, onSaved = { savedUri ->
+        PhotoEditor(original, onDismiss = { editingPhoto = null }, onSaved = { savedUri, replaced ->
             editingPhoto = null
             model.refresh()
             scope.launch(Dispatchers.Main.immediate) {
-                val saved = ExternalPhotoReader(context).read(ExternalPhotoRequest(savedUri, "image/jpeg"))
-                if (saved != null) {
-                    editedPhoto = saved
-                    viewerUris = listOf(saved.uri)
-                    viewerUri = saved.uri
+                // A replaced photo keeps its place among the others in the viewer; the library brings its new picture.
+                if (!replaced || editedPhoto?.uri == savedUri.toString()) {
+                    val saved = ExternalPhotoReader(context).read(ExternalPhotoRequest(savedUri, "image/jpeg"))
+                    if (saved != null) editedPhoto = saved
+                    if (saved != null && !replaced) {
+                        viewerUris = listOf(saved.uri)
+                        viewerUri = saved.uri
+                    }
                 }
-                snackbar.showNote(resources.getString(R.string.editor_copy_saved), icon = NoteIcons.Done)
+                snackbar.showNote(resources.getString(if (replaced) R.string.editor_replaced else R.string.editor_copy_saved), icon = NoteIcons.Done)
             }
         })
     }

@@ -9,14 +9,25 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.centerRight
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,7 +37,11 @@ import com.luma.gallery.image.centeredCrop
 import com.luma.gallery.image.EditGeometry
 import com.luma.gallery.image.InkPoint
 import com.luma.gallery.image.InkStroke
+import com.luma.gallery.image.PhotoAdjust
 import com.luma.gallery.image.PhotoEdits
+import com.luma.gallery.image.PhotoLook
+import com.luma.gallery.image.PhotoText
+import com.luma.gallery.image.TextBlock
 import com.luma.gallery.image.loadEditingBitmap
 import com.luma.gallery.image.renderPhotoEdits
 import com.luma.gallery.image.saveEditedCopy
@@ -38,6 +53,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -151,20 +167,22 @@ class PhotoEditorTest {
         val before = original.readBytes()
         val saved = AtomicReference<Uri?>(null)
         try {
-            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), {}, { saved.set(it) }) } }
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), {}, { uri, _ -> saved.set(uri) }) } }
             compose.waitUntil(10_000) { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "editor-canvas")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("editor-tool-draw").performClick()
             compose.onNodeWithTag("editor-canvas").performTouchInput {
                 swipe(center - Offset(width * .1f, 0f), center + Offset(width * .1f, 0f), durationMillis = 250)
             }
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 pen strokes, 0 degrees, not cropped"))
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 1, texts: 0, 0 degrees, not cropped"))
             compose.onNodeWithTag("editor-undo").performClick()
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 pen strokes, 0 degrees, not cropped"))
-            compose.onNodeWithTag("editor-rotate").performClick()
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 0, texts: 0, 0 degrees, not cropped"))
             compose.onNodeWithTag("editor-tool-crop").performClick()
+            compose.onNodeWithTag("editor-rotate").performClick()
+            compose.onNodeWithTag("editor-shapes").performClick()
             compose.onNodeWithTag("editor-ratio-SQUARE").performClick()
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 pen strokes, 90 degrees, cropped to 200 × 200 px"))
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 0, texts: 0, 90 degrees, cropped to 200 × 200 px"))
             captureEditor()
-            compose.onNodeWithTag("editor-save-copy").assertIsEnabled().performClick()
+            saveAsCopy()
             compose.waitUntil(15_000) { saved.get() != null }
             assertArrayEquals(before, original.readBytes())
             assertFalse("Original stays present", !original.exists())
@@ -179,26 +197,30 @@ class PhotoEditorTest {
         val original = sourceFile(300, 200)
         val saved = AtomicReference<Uri?>(null)
         try {
-            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), {}, { saved.set(it) }) } }
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), {}, { uri, _ -> saved.set(uri) }) } }
             compose.waitUntil(10_000) { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "editor-canvas")).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("editor-tool-crop").performClick()
+            compose.onNodeWithTag("editor-hint").assertTextEquals("Drag the edges to crop")
             // Drag the top-left corner 30 % inward: 300 × 200 becomes 210 × 140.
             compose.onNodeWithTag("editor-canvas").performTouchInput {
                 val viewport = EditGeometry(300, 200, PhotoEdits()).viewport(width.toFloat(), height.toFloat())
                 val corner = Offset(viewport.left + 2f, viewport.top + 2f)
                 swipe(corner, corner + Offset(viewport.width() * .3f, viewport.height() * .3f), durationMillis = 300)
             }
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 pen strokes, 0 degrees, cropped to 210 × 140 px"))
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 0, texts: 0, 0 degrees, cropped to 210 × 140 px"))
+            // Whoever has cropped knows how.
+            compose.onNodeWithTag("editor-hint").assertDoesNotExist()
             captureEditor()
+            compose.onNodeWithTag("editor-shapes").performClick()
             compose.onNodeWithTag("editor-ratio-SQUARE").performClick()
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 pen strokes, 0 degrees, cropped to 200 × 200 px"))
-            compose.onNodeWithTag("editor-crop-reset").performClick()
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 pen strokes, 0 degrees, not cropped"))
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 0, texts: 0, 0 degrees, cropped to 200 × 200 px"))
+            compose.onNodeWithTag("editor-shapes-close").performClick()
+            compose.onNodeWithTag("editor-reset").performClick()
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 0, texts: 0, 0 degrees, not cropped"))
             // Undo brings the free crop back, and the saved copy has exactly that size.
             compose.onNodeWithTag("editor-undo").performClick()
             compose.onNodeWithTag("editor-undo").performClick()
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 pen strokes, 0 degrees, cropped to 210 × 140 px"))
-            compose.onNodeWithTag("editor-save-copy").assertIsEnabled().performClick()
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 0, texts: 0, 0 degrees, cropped to 210 × 140 px"))
+            saveAsCopy()
             compose.waitUntil(15_000) { saved.get() != null }
             val decoded = context.contentResolver.openInputStream(saved.get()!!).use { BitmapFactory.decodeStream(it) }!!
             assertEquals(210, decoded.width)
@@ -214,8 +236,9 @@ class PhotoEditorTest {
         val original = sourceFile(300, 200)
         val dismissed = AtomicReference(false)
         try {
-            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), { dismissed.set(true) }, {}) } }
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), { dismissed.set(true) }, { _, _ -> }) } }
             compose.waitUntil(10_000) { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "editor-canvas")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("editor-tool-draw").performClick()
             compose.onNodeWithTag("editor-canvas").performTouchInput {
                 swipe(center - Offset(width * .1f, 0f), center + Offset(width * .1f, 0f), durationMillis = 250)
             }
@@ -223,7 +246,7 @@ class PhotoEditorTest {
             compose.onNodeWithTag("editor-discard-dialog").assertExists()
             compose.onNodeWithTag("editor-keep").performClick()
             compose.onNodeWithTag("editor-discard-dialog").assertDoesNotExist()
-            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 pen strokes, 0 degrees, not cropped"))
+            compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Drawings: 1, texts: 0, 0 degrees, not cropped"))
             assertFalse(dismissed.get())
             // The system back gesture asks too, instead of silently dropping the drawing.
             androidx.test.espresso.Espresso.pressBack()
@@ -238,7 +261,7 @@ class PhotoEditorTest {
         val original = sourceFile(300, 200)
         val dismissed = AtomicReference(false)
         try {
-            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), { dismissed.set(true) }, {}) } }
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), { dismissed.set(true) }, { _, _ -> }) } }
             compose.waitUntil(10_000) { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "editor-canvas")).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("editor-close").performClick()
             compose.waitForIdle()
@@ -247,13 +270,231 @@ class PhotoEditorTest {
         } finally { original.delete() }
     }
 
+    @Test fun aSecondTapOnAShapeSwapsWidthAndHeight() = editing(300, 200) {
+        compose.onNodeWithTag("editor-shapes").performClick()
+        compose.onNodeWithTag("editor-ratio-THREE_FOUR").assertDoesNotExist()
+        compose.onNodeWithTag("editor-ratio-FOUR_THREE").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, cropped to 267 × 200 px")
+        compose.onNodeWithTag("editor-ratio-FOUR_THREE").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, cropped to 150 × 200 px")
+        compose.onNodeWithTag("editor-ratio-THREE_FOUR").assertIsSelected()
+    }
+
+    @Test fun mirrorColorsAndLooksReachTheSavedPixels() {
+        val source = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(200, 100, 50))
+            Canvas(this).drawRect(0f, 0f, 100f, 200f, android.graphics.Paint().apply { color = Color.rgb(20, 20, 200) })
+        }
+        fun pixel(edits: PhotoEdits, x: Int, y: Int) = renderPhotoEdits(source, edits).let { image -> image.getPixel(x, y).also { image.recycle() } }
+        assertTrue("The blue left side is on the right", Color.blue(pixel(PhotoEdits(mirrored = true), 280, 100)) > 150)
+        assertTrue(Color.red(pixel(PhotoEdits(mirrored = true), 20, 100)) > 150)
+        // Turned to the right and then mirrored: the left side, first on top, stays on top.
+        assertTrue(Color.blue(pixel(PhotoEdits().turned().flipped(), 100, 20)) > 150)
+        val grey = pixel(PhotoEdits(look = PhotoLook.MONO), 200, 100)
+        assertTrue(kotlin.math.abs(Color.red(grey) - Color.blue(grey)) <= 1)
+        assertTrue(Color.red(pixel(PhotoEdits(adjust = PhotoAdjust(brightness = 50)), 200, 100)) > 225)
+        // Ink keeps its own colour.
+        val ink = PhotoEdits(look = PhotoLook.MONO, strokes = listOf(InkStroke(listOf(InkPoint(.5f, .5f)), Color.RED, .2f)))
+        assertEquals(Color.RED, pixel(ink, 150, 100))
+        source.recycle()
+    }
+
+    @Test fun lettersAreNeverMirroredAndPreviewAndCopyBreakLinesAlike() {
+        val source = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        val text = PhotoText(1, "Fjord", Color.BLACK, false, .2f, 8f, InkPoint(.5f, .5f), 0f)
+        val plain = renderPhotoEdits(source, PhotoEdits(texts = listOf(text)))
+        val mirrored = renderPhotoEdits(source, PhotoEdits(mirrored = true, texts = listOf(text)))
+        var different = 0
+        var dark = 0
+        for (y in 0 until 400) for (x in 0 until 400) {
+            val a = Color.red(plain.getPixel(x, y)); val b = Color.red(mirrored.getPixel(x, y))
+            if (a < 128) dark++
+            if (kotlin.math.abs(a - b) > 128) different++
+        }
+        assertTrue("The text is there ($dark)", dark > 1000)
+        assertTrue("The letters read the same in the mirrored photo ($different of $dark)", different < dark / 20)
+        val long = text.copy(text = "A longer text that needs more than one line", wrap = 5f)
+        assertEquals(TextBlock(long).height, TextBlock(long.copy(size = .02f)).height, 0f)
+        assertTrue(TextBlock(long).height > TextBlock(text).height * 2)
+        plain.recycle(); mirrored.recycle(); source.recycle()
+    }
+
+    @Test fun textIsWrittenMovedChangedAndRemovedOnThePhoto() = editing(300, 200) {
+        compose.onNodeWithTag("editor-tool-text").performClick()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        compose.onNodeWithTag("editor-text-field").performTextInput("At the lake")
+        captureEditor("text-typing")
+        compose.onNodeWithTag("editor-text-done").performClick()
+        assertState("Drawings: 0, texts: 1, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-text-boxed").performClick().assertIsSelected()
+        captureEditor("text")
+        // The text goes with the finger, as one step.
+        compose.onNodeWithTag("editor-canvas").performTouchInput { swipe(center, center + Offset(0f, 150f), durationMillis = 300) }
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center + Offset(0f, 150f)) }
+        compose.onNodeWithTag("editor-text-field").assertTextEquals("At the lake")
+        compose.onNodeWithTag("editor-text-field").performTextInput("!")
+        compose.onNodeWithTag("editor-close").performClick()
+        compose.onNodeWithTag("editor-text-field").assertDoesNotExist()
+        // Drawing's reset leaves the text alone; its own button takes it away and undo brings it back.
+        compose.onNodeWithTag("editor-tool-draw").performClick()
+        compose.onNodeWithTag("editor-reset").assertDoesNotExist()
+        compose.onNodeWithTag("editor-tool-text").performClick()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center + Offset(0f, 150f)) }
+        compose.onNodeWithTag("editor-remove-text").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-undo").performClick()
+        assertState("Drawings: 0, texts: 1, 0 degrees, not cropped")
+    }
+
+    @Test fun twoFingersMakeATextLargerAsOneStep() = editing(300, 200) {
+        compose.onNodeWithTag("editor-tool-text").performClick()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        compose.onNodeWithTag("editor-text-field").performTextInput("Hi")
+        compose.onNodeWithTag("editor-text-done").performClick()
+        compose.onNodeWithTag("editor-size").performClick()
+        fun size() = compose.onNodeWithTag("editor-size-slider").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val before = size()
+        // The fingers are beside the text, on the photo.
+        compose.onNodeWithTag("editor-canvas").performTouchInput {
+            pinch(center - Offset(150f, 0f), center - Offset(300f, 0f), center + Offset(150f, 0f), center + Offset(300f, 0f), 300)
+        }
+        assertEquals(before * 2f, size(), before * .15f)
+        compose.onNodeWithTag("editor-undo").performClick()
+        assertEquals(before, size(), .5f)
+    }
+
+    @Test fun anEmptyTextLeavesNothingBehind() = editing(300, 200) {
+        compose.onNodeWithTag("editor-tool-text").performClick()
+        // The way a screen reader starts a text.
+        compose.onNodeWithTag("editor-canvas").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("editor-text-done").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-undo").assertIsNotEnabled()
+        compose.onNodeWithTag("editor-save").assertIsNotEnabled()
+    }
+
+    @Test fun shapesAreDrawnErasedAndRedone() = editing(300, 200) {
+        // The window opens with Crop: a stray touch draws nothing.
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-tool-draw").performClick()
+        compose.onNodeWithTag("editor-ink-RECTANGLE").performClick()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { swipe(center - Offset(150f, 100f), center + Offset(150f, 100f), durationMillis = 300) }
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        assertState("Drawings: 1, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-ink-ERASER").performClick()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        assertState("Drawings: 1, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center - Offset(150f, 0f)) }
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-undo").performClick()
+        assertState("Drawings: 1, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-redo").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+    }
+
+    @Test fun adjustingAndFilteringAreStepsWithAReset() = editing(300, 200) {
+        compose.onNodeWithTag("editor-tool-adjust").performClick()
+        compose.onNodeWithTag("editor-adjust-WARMTH").performClick()
+        compose.onNodeWithTag("editor-slider").performTouchInput { swipe(center, centerRight, durationMillis = 300) }
+        compose.onNodeWithTag("editor-adjust-WARMTH").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100"))
+        captureEditor("adjust")
+        compose.onNodeWithTag("editor-tool-filters").performClick()
+        compose.onNodeWithTag("editor-slider").assertIsNotEnabled()
+        compose.onNodeWithTag("editor-look-SEPIA").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("editor-slider").assertIsEnabled()
+        captureEditor("filters")
+        compose.onNodeWithTag("editor-undo").performClick()
+        compose.onNodeWithTag("editor-look-NONE").assertIsSelected()
+        compose.onNodeWithTag("editor-tool-adjust").performClick()
+        compose.onNodeWithTag("editor-reset").performClick()
+        compose.onNodeWithTag("editor-reset").assertDoesNotExist()
+        compose.onNodeWithTag("editor-adjust-WARMTH").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0"))
+        compose.onNodeWithTag("editor-save").assertIsNotEnabled()
+    }
+
+    /** Presses Save and answers the question, which only comes where the phone has a bin. */
+    private fun saveAsCopy() {
+        compose.onNodeWithTag("editor-save").assertIsEnabled().performClick()
+        if (Build.VERSION.SDK_INT < 30) return
+        waitFor("editor-save-as-copy")
+        // This photo is a plain file, not one of the library.
+        compose.onNodeWithTag("editor-replace").assertIsNotEnabled()
+        compose.onNodeWithText("Only possible for photos in your library.", useUnmergedTree = true).assertExists()
+        captureEditor("save-choice")
+        compose.onNodeWithTag("editor-save-as-copy").performClick()
+    }
+
+    private fun waitFor(tag: String) = compose.waitUntil(10_000) {
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, tag)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test fun savingCanReplaceTheOriginalOrBeCalledOff() {
+        assumeTrue(Build.VERSION.SDK_INT >= 30)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+        val resolver = context.contentResolver
+        val folder = "Pictures/GalleryEditorReplaceTest/"
+        val file = sourceFile(300, 200)
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = resolver.insert(collection, android.content.ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "replace-me.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
+        })!!
+        val saved = AtomicReference<Pair<Uri, Boolean>?>(null)
+        try {
+            resolver.openOutputStream(uri)!!.use { it.write(file.readBytes()) }
+            val before = resolver.openInputStream(uri)!!.use { it.readBytes() }
+            val photo = Photo(1L, uri.toString(), "replace-me.jpg", "Test", "external_primary:$folder", 1_700_000_000_000)
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo, {}, { result, replaced -> saved.set(result to replaced) }) } }
+            waitFor("editor-canvas")
+            compose.onNodeWithTag("editor-rotate").performClick()
+            compose.onNodeWithTag("editor-save").performClick()
+            waitFor("editor-replace")
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(10_000) { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "editor-replace")).fetchSemanticsNodes().isEmpty() }
+            assertNull(saved.get())
+            assertState("Drawings: 0, texts: 0, 90 degrees, not cropped")
+            assertArrayEquals("Called off, nothing changes", before, resolver.openInputStream(uri)!!.use { it.readBytes() })
+            compose.onNodeWithTag("editor-save").performClick()
+            waitFor("editor-replace")
+            compose.onNodeWithTag("editor-replace").assertIsEnabled().performClick()
+            compose.waitUntil(20_000) { saved.get() != null }
+            assertEquals(uri to true, saved.get())
+            val decoded = resolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }!!
+            assertEquals(200 to 300, decoded.width to decoded.height)
+            decoded.recycle()
+        } finally {
+            file.delete()
+            val all = android.os.Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.RELATIVE_PATH} = ?")
+                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(folder))
+            }
+            resolver.delete(collection, all)
+        }
+    }
+
+    private fun assertState(expected: String) {
+        compose.onNodeWithTag("editor-canvas").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected))
+    }
+
+    /** Runs [steps] in the editor, open with a blue photo of this size. */
+    private fun editing(width: Int, height: Int, steps: () -> Unit) {
+        val original = sourceFile(width, height)
+        try {
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo(original), {}, { _, _ -> }) } }
+            compose.waitUntil(10_000) { compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "editor-canvas")).fetchSemanticsNodes().isNotEmpty() }
+            steps()
+        } finally { original.delete() }
+    }
+
     private fun photo(file: File) = Photo(123L, Uri.fromFile(file).toString(), file.name, "Test", "Test/", 1_700_000_000_000)
 
-    private fun captureEditor() {
+    private fun captureEditor(name: String = "crop") {
         compose.waitForIdle()
         android.os.SystemClock.sleep(250)
         val dark = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val output = File(context.getExternalFilesDir(null), "qa/photo-editor-${if (dark) "dark" else "light"}.png")
+        val output = File(context.getExternalFilesDir(null), "qa/photo-editor-$name-${if (dark) "dark" else "light"}.png")
         output.parentFile!!.mkdirs()
         val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         try { output.outputStream().use { assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
