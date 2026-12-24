@@ -30,6 +30,7 @@ class ExternalPhotoReaderTest {
         val uri = Uri.parse("content://test.photos/one")
         assertNotNull(ExternalPhotoContract.request(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg")))
         assertNotNull(ExternalPhotoContract.request(Intent(ExternalPhotoContract.REVIEW_ACTION).setDataAndType(uri, "image/jpeg")))
+        assertNotNull(ExternalPhotoContract.request(Intent(ExternalPhotoContract.CAMERA_REVIEW_ACTION).setDataAndType(uri, "image/jpeg")))
         assertNull(ExternalPhotoContract.request(Intent("android.provider.action.REVIEW_SECURE").setDataAndType(uri, "image/jpeg")))
         assertNull(ExternalPhotoContract.request(Intent(Intent.ACTION_SEND).setDataAndType(uri, "image/jpeg")))
         assertNull(ExternalPhotoContract.request(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("https://example.org/photo.jpg"), "image/jpeg")))

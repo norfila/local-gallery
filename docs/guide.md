@@ -120,7 +120,7 @@ Satellite credit: **EOxCloudless by EOX IT Services GmbH**, **Contains modified 
 
 ## Opening photos from camera and other apps
 
-Gallery registers for Android's standard image **Open with** (`ACTION_VIEW`) and camera review (`android.provider.action.REVIEW`) requests. When Android offers an app chooser, choose Gallery. A sender-provided temporary read grant can open the selected photo without granting Gallery access to the whole library.
+Gallery registers for Android's standard image **Open with** (`ACTION_VIEW`) and camera review requests (`android.provider.action.REVIEW` and the older `com.android.camera.action.REVIEW`, which many cameras still send). A camera often asks while it is still saving the photo; Gallery then waits on a dark page, for up to 20 seconds, and opens the photo as soon as it is complete. When Android offers an app chooser, choose Gallery. A sender-provided temporary read grant can open the selected photo without granting Gallery access to the whole library.
 
 Whether a camera's thumbnail button offers Gallery depends on the camera app. Some Google/Pixel Camera versions explicitly select Google Photos; Gallery cannot replace a target that the camera hard-codes. The [Aves maintainer describes the same limitation](https://github.com/deckerst/aves/discussions/1977). Supporting Android's standard review action does not guarantee integration with every Pixel Camera version. Secure/lock-screen camera review is not registered or supported. This integration still requires verification with the camera/version on a physical phone. MediaStore URI aliases resolve to one library identity for album links; temporary providers are not saved as permanent album references.
 

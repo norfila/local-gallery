@@ -70,6 +70,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.provider.action.REVIEW" />
+                <!-- The older name of the same request. It was never official, but many camera apps still send it. -->
+                <action android:name="com.android.camera.action.REVIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="image/*" />
                 <data android:scheme="content" android:mimeType="video/*" />

@@ -6,15 +6,22 @@ import android.content.ContentUris
 import android.content.Intent
 import android.database.Cursor
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.system.Os
+import android.system.OsConstants
 import androidx.exifinterface.media.ExifInterface
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
@@ -25,9 +32,14 @@ data class ExternalPhotoRequest(val uri: Uri, val declaredMimeType: String?)
 object ExternalPhotoContract {
     const val REVIEW_ACTION = "android.provider.action.REVIEW"
 
+    /** What cameras sent before Android had [REVIEW_ACTION]; many still do, Fairphone's and Open Camera among them. */
+    const val CAMERA_REVIEW_ACTION = "com.android.camera.action.REVIEW"
+
+    /** Whether [intent] asks to show a photo or video, readable or not. */
+    fun asksToShow(intent: Intent?) = intent?.action in setOf(Intent.ACTION_VIEW, REVIEW_ACTION, CAMERA_REVIEW_ACTION)
+
     fun request(intent: Intent?): ExternalPhotoRequest? {
-        intent ?: return null
-        if (intent.action != Intent.ACTION_VIEW && intent.action != REVIEW_ACTION) return null
+        if (intent == null || !asksToShow(intent)) return null
         val uri = intent.data ?: return null
         if (uri.scheme != "content" || uri.authority.isNullOrBlank()) return null
         return ExternalPhotoRequest(uri, intent.type)
@@ -38,6 +50,52 @@ object ExternalPhotoContract {
 class ExternalPhotoReader(context: Context) {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
+
+    /**
+     * Like [read], but waits while the sender is still saving the item: a camera asks to show a photo as soon as its
+     * thumbnail is tapped, often before the file is there or complete. After [limitMillis] it gives what there is.
+     */
+    suspend fun readWhenSaved(request: ExternalPhotoRequest, limitMillis: Long = SAVING_LIMIT_MILLIS): Photo? {
+        val end = SystemClock.elapsedRealtime() + limitMillis
+        while (true) {
+            val maybeSaving = withContext(Dispatchers.IO) { maybeSaving(request.uri) }
+            val photo = read(request)
+            if (!maybeSaving || photo != null && withContext(Dispatchers.IO) { complete(photo) }) return photo
+            if (SystemClock.elapsedRealtime() >= end) return photo
+            delay(SAVING_POLL_MILLIS)
+        }
+    }
+
+    /** Whether the file is not there yet, or so new that it may still be growing. */
+    private fun maybeSaving(uri: Uri): Boolean = try {
+        resolver.openFileDescriptor(uri, "r")?.use {
+            val file = Os.fstat(it.fileDescriptor)
+            // Senders that stream their data have no file, and so no time to go by.
+            OsConstants.S_ISREG(file.st_mode) && (System.currentTimeMillis() / 1000 - file.st_mtime).absoluteValue < NEW_FILE_SECONDS
+        } ?: false
+    } catch (_: FileNotFoundException) {
+        true
+    } catch (_: IllegalStateException) {
+        true // MediaStore's answer for an item that its owner has not finished.
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Whether the whole picture is there; half a file opens too, with its lower part missing. */
+    private fun complete(photo: Photo): Boolean {
+        if (photo.isVideo || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return true
+        var whole = true
+        return try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, Uri.parse(photo.uri))) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(8)
+                decoder.setOnPartialImageListener { whole = false; true }
+            }.recycle()
+            whole
+        } catch (_: IOException) {
+            false
+        }
+    }
 
     suspend fun read(request: ExternalPhotoRequest): Photo? = withContext(Dispatchers.IO) {
         try {
@@ -171,6 +229,13 @@ class ExternalPhotoReader(context: Context) {
     private fun ExifInterface?.positiveDouble(tag: String) = this?.getAttributeDouble(tag, Double.NaN)?.takeIf { it.isFinite() && it > 0 }
     private fun Cursor.text(column: String) = getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }?.let(::getString).orEmpty()
     private fun Cursor.number(column: String) = getColumnIndex(column).takeIf { it >= 0 && !isNull(it) }?.let(::getLong) ?: 0L
+
+    private companion object {
+        const val SAVING_LIMIT_MILLIS = 20_000L
+        const val SAVING_POLL_MILLIS = 250L
+        const val NEW_FILE_SECONDS = 10L
+    }
+
     private data class SourceInfo(
         val name: String = "", val size: Long = 0, val dateTaken: Long = 0,
         val dateModified: Long = 0, val libraryUri: String? = null,

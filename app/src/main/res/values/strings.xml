@@ -363,6 +363,7 @@
     <string name="external_album_title">Open from your library</string>
     <string name="external_album_message">This photo was shared with temporary access. Open it from your device library to keep a lasting album link.</string>
     <string name="external_unsupported">Gallery can\'t open this file. Share it from the other app as a photo or video.</string>
+    <string name="external_saving">The photo is still being saved…</string>
     <string name="external_unreadable">This photo or video couldn\'t be opened. The other app didn\'t give Gallery access to it.</string>
     <string name="storage_internal_path">Internal storage · %s</string>
 

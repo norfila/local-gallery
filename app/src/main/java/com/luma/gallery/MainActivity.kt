@@ -14,11 +14,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.core.content.ContextCompat
 import com.luma.gallery.ui.GalleryApp
 import com.luma.gallery.ui.GalleryNotes
 import com.luma.gallery.ui.NoteIcons
+import com.luma.gallery.ui.OpeningPhotoPage
 import com.luma.gallery.ui.GalleryTheme
 import com.luma.gallery.ui.LocalGalleryDarkTheme
 import com.luma.gallery.widget.WidgetContract
@@ -29,6 +31,7 @@ import com.luma.gallery.data.ExternalPhotoContract
 import com.luma.gallery.data.ExternalPhotoReader
 import com.luma.gallery.data.Photo
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // AppCompatActivity (not ComponentActivity) so the app language chosen in Settings also works on Android 12 and older.
@@ -38,6 +41,8 @@ class MainActivity : AppCompatActivity() {
     private var requestedAlbumId by mutableStateOf<Long?>(null)
     private var requestedPhoto by mutableStateOf<Photo?>(null)
     private var externalPhotoJob: Job? = null
+    /** True from the moment another app asks for a photo until that photo is on screen, so the library does not show first. */
+    private var openingPhoto by mutableStateOf(false)
     private val access = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionVersion++
         model.refresh()
@@ -54,8 +59,8 @@ class MainActivity : AppCompatActivity() {
                 val dark = LocalGalleryDarkTheme.current
                 SideEffect {
                     WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = !dark
-                        isAppearanceLightNavigationBars = !dark
+                        isAppearanceLightStatusBars = !dark && !openingPhoto
+                        isAppearanceLightNavigationBars = !dark && !openingPhoto
                     }
                 }
                 GalleryApp(
@@ -65,6 +70,7 @@ class MainActivity : AppCompatActivity() {
                     requestedPhoto = requestedPhoto,
                     onPhotoRequestHandled = {
                         requestedPhoto = null
+                        openingPhoto = false
                         consumePhotoIntent()
                     },
                     hasPhotoAccess = canReadPhotos(),
@@ -78,6 +84,10 @@ class MainActivity : AppCompatActivity() {
                     },
                     hasAllFilesAccess = AllFilesAccess.granted(this),
                 )
+                if (openingPhoto) OpeningPhotoPage(onCancel = ::stopOpeningPhoto)
+                LaunchedEffect(requestedPhoto) {
+                    if (requestedPhoto != null) { delay(VIEWER_FADE_MILLIS); openingPhoto = false }
+                }
             }
         }
     }
@@ -89,6 +99,7 @@ class MainActivity : AppCompatActivity() {
     private fun receiveIntent(intent: Intent?) {
         externalPhotoJob?.cancel()
         requestedPhoto = null
+        openingPhoto = false
         if (intent?.hasExtra(WidgetContract.EXTRA_ALBUM_ID) == true) {
             requestedAlbumId = intent.getLongExtra(WidgetContract.EXTRA_ALBUM_ID, -1L).takeIf { it > 0 }
             intent.removeExtra(WidgetContract.EXTRA_ALBUM_ID)
@@ -105,23 +116,30 @@ class MainActivity : AppCompatActivity() {
         }
         val request = ExternalPhotoContract.request(intent)
         if (request == null) {
-            if (intent?.action == Intent.ACTION_VIEW || intent?.action == ExternalPhotoContract.REVIEW_ACTION) {
+            if (ExternalPhotoContract.asksToShow(intent)) {
                 GalleryNotes.show(this, R.string.external_unsupported, NoteIcons.Problem)
                 consumePhotoIntent()
             }
             return
         }
         requestedAlbumId = null
+        openingPhoto = true
         externalPhotoJob = lifecycleScope.launch {
-            val photo = ExternalPhotoReader(this@MainActivity).read(request)
+            val photo = ExternalPhotoReader(this@MainActivity).readWhenSaved(request)
             if (photo != null) requestedPhoto = photo else {
+                openingPhoto = false
                 GalleryNotes.show(this@MainActivity, R.string.external_unreadable, NoteIcons.Problem)
                 consumePhotoIntent()
             }
         }
     }
+    private fun stopOpeningPhoto() {
+        externalPhotoJob?.cancel()
+        openingPhoto = false
+        if (requestedPhoto == null) consumePhotoIntent()
+    }
     private fun consumePhotoIntent() {
-        if (intent?.action == Intent.ACTION_VIEW || intent?.action == ExternalPhotoContract.REVIEW_ACTION) {
+        if (ExternalPhotoContract.asksToShow(intent)) {
             intent?.data = null
             intent?.action = Intent.ACTION_MAIN
         }
@@ -147,3 +165,6 @@ class MainActivity : AppCompatActivity() {
         access.launch(if (Build.VERSION.SDK_INT >= 29) media + Manifest.permission.ACCESS_MEDIA_LOCATION else media)
     }
 }
+
+/** How long the photo viewer takes to fade in over the page beneath it. */
+private const val VIEWER_FADE_MILLIS = 400L

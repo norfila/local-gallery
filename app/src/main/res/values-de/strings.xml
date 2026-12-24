@@ -361,6 +361,7 @@
     <string name="external_album_title">Aus deiner Mediathek öffnen</string>
     <string name="external_album_message">Dieses Foto wurde mit vorübergehendem Zugriff geteilt. Öffne es aus der Mediathek deines Geräts, um es dauerhaft mit einem Album zu verknüpfen.</string>
     <string name="external_unsupported">Gallery kann diese Datei nicht öffnen. Teile sie in der anderen App als Foto oder Video.</string>
+    <string name="external_saving">Das Foto wird noch gespeichert …</string>
     <string name="external_unreadable">Dieses Foto oder Video konnte nicht geöffnet werden. Die andere App hat Gallery keinen Zugriff darauf gegeben.</string>
     <string name="storage_internal_path">Interner Speicher · %s</string>
 

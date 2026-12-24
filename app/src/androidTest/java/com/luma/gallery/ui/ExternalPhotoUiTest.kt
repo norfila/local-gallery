@@ -52,6 +52,8 @@ class ExternalPhotoUiTest {
 
     @Test fun cameraReviewShowsPhotoAndMetadataWithoutLibraryAccess() = verifyExternalViewer(ExternalPhotoContract.REVIEW_ACTION)
 
+    @Test fun olderCameraReviewShowsPhotoAndMetadataWithoutLibraryAccess() = verifyExternalViewer(ExternalPhotoContract.CAMERA_REVIEW_ACTION)
+
     private fun verifyExternalViewer(action: String) {
         assumeTrue("Run this class separately with photo and location permissions denied before instrumentation starts", permissions().none(::granted))
         seedMetadataFixture(context)
