@@ -70,7 +70,7 @@ class MediaBin(context: Context) {
         deleted
     }
 
-    /** Items currently in Android's bin, soonest expiry first. */
+    /** Items currently in Android's bin, the last deleted first. */
     suspend fun load(): List<BinItem> = withContext(Dispatchers.IO) {
         if (!supported) return@withContext emptyList()
         loadTrashed()
@@ -118,13 +118,20 @@ class MediaBin(context: Context) {
                 }
             }
         }
-        return items.sortedWith(compareBy<BinItem> { it.expiresAtMillis }.thenBy { it.photo.uri })
+        return items.lastDeletedFirst()
     }
 
     companion object {
         val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     }
 }
+
+/**
+ * Android tells when an item will be removed, not when it was deleted; as each is kept equally long, the one removed last
+ * was deleted last. Items deleted together are in the library's order, newest first.
+ */
+internal fun List<BinItem>.lastDeletedFirst(): List<BinItem> =
+    sortedWith(compareByDescending<BinItem> { it.expiresAtMillis }.thenByDescending { it.photo.dateTaken }.thenBy { it.photo.uri })
 
 /** Binned files are renamed to ".trashed-<expiry>-<original name>". */
 internal fun binDisplayName(name: String): String = name.replace(Regex("^\\.trashed-\\d+-"), "")

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -27,12 +29,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** One option of a [SegmentedChoice]. */
-internal class Segment<T>(val value: T, val label: String, val icon: ImageVector, val tag: String)
-
-/** A few options side by side in one rounded bar, one of them chosen. */
+/** Small text that may shrink to fit its place, down to 9 dp however large the system text is. */
 @Composable
-internal fun <T> SegmentedChoice(segments: List<Segment<T>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+internal fun shrinkingText(): TextAutoSize = TextAutoSize.StepBased(minFontSize = minOf(with(LocalDensity.current) { 9.dp.toSp() }.value, 12f).sp, maxFontSize = 12.sp, stepSize = .25.sp)
+
+/** One option of a [SegmentedChoice], where there is room with an icon. */
+internal class Segment<T>(val value: T, val label: String, val icon: ImageVector?, val tag: String)
+
+/** A few options side by side in one rounded bar, one of them chosen. With [shrink], large system text gets smaller instead of losing its end. */
+@Composable
+internal fun <T> SegmentedChoice(segments: List<Segment<T>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shrink: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth().clip(CircleShape).background(colors.outlineVariant.copy(alpha = .45f)).padding(3.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -43,8 +49,9 @@ internal fun <T> SegmentedChoice(segments: List<Segment<T>>, chosen: T, onChoose
                 .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = { onChoose(segment.value) })
                 .testTag(segment.tag).heightIn(min = 40.dp).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-                Icon(segment.icon, null, Modifier.size(16.dp), tint = color)
-                Text(segment.label, color = color, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp, maxLines = 1)
+                if (segment.icon != null) Icon(segment.icon, null, Modifier.size(16.dp), tint = color)
+                Text(segment.label, color = color, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp, maxLines = 1,
+                    autoSize = if (shrink) shrinkingText() else null)
             }
         }
     }

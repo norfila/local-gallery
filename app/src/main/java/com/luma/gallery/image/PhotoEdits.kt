@@ -32,7 +32,7 @@ internal class EditException(@StringRes val messageRes: Int, cause: Throwable? =
 
 /**
  * The image is turned by [quarterTurns], then [mirrored]; the crop is a part of the result. [ratio] only locks its shape
- * while it is adjusted. Colours go under the strokes, the texts on top of them.
+ * while it is adjusted. Colours go under the [hidden] parts, the strokes on top of those, the texts on top of all.
  */
 internal data class PhotoEdits(
     val quarterTurns: Int = 0,
@@ -44,6 +44,7 @@ internal data class PhotoEdits(
     val look: PhotoLook = PhotoLook.NONE,
     val lookStrength: Int = 100,
     val texts: List<PhotoText> = emptyList(),
+    val hidden: List<HiddenPart> = emptyList(),
 ) {
     /** Turns 90° as seen on the screen; the crop follows the photo and a locked shape turns with it. */
     fun turned(clockwise: Boolean = true) = copy(quarterTurns = (quarterTurns + if (clockwise != mirrored) 1 else 3) % 4,
@@ -98,11 +99,11 @@ internal class EditGeometry(val width: Int, val height: Int, edits: PhotoEdits) 
 /** The highlighter lets the photo show through. */
 private const val MARKER_ALPHA = 107
 
-/** The preview and JPEG export use this same transform and renderer. */
-internal fun drawPhotoEdits(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits, target: RectF) = drawEdited(canvas, bitmap, edits, target) {
-    canvas.drawBitmap(bitmap, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        photoColorMatrix(edits.adjust, edits.look, edits.lookStrength)?.let { colorFilter = ColorMatrixColorFilter(it) }
-    })
+/** The preview and JPEG export use this same transform and renderer. Without [coarse], hidden parts have it made on the spot. */
+internal fun drawPhotoEdits(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits, target: RectF, coarse: CoarsePhoto? = null) = drawEdited(canvas, bitmap, edits, target) {
+    val colors = photoColorMatrix(edits.adjust, edits.look, edits.lookStrength)?.let(::ColorMatrixColorFilter)
+    canvas.drawBitmap(bitmap, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = colors })
+    if (edits.hidden.isNotEmpty()) drawHidden(canvas, edits.hidden, coarse ?: coarsePhoto(bitmap), bitmap.width, bitmap.height, colors)
     drawMarks(canvas, bitmap, edits)
 }
 
@@ -125,31 +126,34 @@ private fun drawMarks(canvas: Canvas, bitmap: Bitmap, edits: PhotoEdits) {
         ink.color = stroke.color
         if (stroke.kind == InkKind.MARKER) ink.alpha = MARKER_ALPHA
         ink.strokeWidth = stroke.thickness(bitmap.width, bitmap.height)
-        stroke.lines(bitmap.width, bitmap.height).forEach { line ->
-            val first = line.firstOrNull() ?: return@forEach
-            if (line.size == 1) {
-                ink.style = Paint.Style.FILL
-                canvas.drawCircle(first.x, first.y, ink.strokeWidth / 2f, ink)
-            } else {
-                ink.style = Paint.Style.STROKE
-                canvas.drawPath(Path().apply {
-                    moveTo(first.x, first.y)
-                    line.drop(1).forEach { lineTo(it.x, it.y) }
-                    if (line.last() == first) close()
-                }, ink)
-            }
-        }
+        stroke.lines(bitmap.width, bitmap.height).forEach { canvas.drawInk(it, ink) }
     }
     edits.texts.forEach { drawPhotoText(canvas, it, bitmap.width, bitmap.height, edits.mirrored) }
 }
 
+/** A line as thick as the [paint] says; a single point is a dot of that size. */
+internal fun Canvas.drawInk(line: List<InkPoint>, paint: Paint) {
+    val first = line.firstOrNull() ?: return
+    if (line.size == 1) {
+        paint.style = Paint.Style.FILL
+        drawCircle(first.x, first.y, paint.strokeWidth / 2f, paint)
+    } else {
+        paint.style = Paint.Style.STROKE
+        drawPath(Path().apply {
+            moveTo(first.x, first.y)
+            line.drop(1).forEach { lineTo(it.x, it.y) }
+            if (line.last() == first) close()
+        }, paint)
+    }
+}
+
 /** With [exact] an Ultra HDR photo that cannot stay one is an error; otherwise it becomes an ordinary picture. */
-internal fun renderPhotoEdits(bitmap: Bitmap, edits: PhotoEdits, exact: Boolean = false): Bitmap {
+internal fun renderPhotoEdits(bitmap: Bitmap, edits: PhotoEdits, exact: Boolean = false, coarse: CoarsePhoto? = null): Bitmap {
     val crop = EditGeometry(bitmap.width, bitmap.height, edits).crop
     return Bitmap.createBitmap(max(1, crop.width().roundToInt()), max(1, crop.height().roundToInt()), Bitmap.Config.ARGB_8888).also { output ->
         val canvas = Canvas(output)
         canvas.drawColor(Color.WHITE)
-        drawPhotoEdits(canvas, bitmap, edits, RectF(0f, 0f, output.width.toFloat(), output.height.toFloat()))
+        drawPhotoEdits(canvas, bitmap, edits, RectF(0f, 0f, output.width.toFloat(), output.height.toFloat()), coarse)
         if (Build.VERSION.SDK_INT >= 34) try { output.gainmap = bitmap.gainmap?.edited(edits) } catch (failure: Exception) {
             if (exact) { output.recycle(); throw failure }
         }
@@ -159,6 +163,7 @@ internal fun renderPhotoEdits(bitmap: Bitmap, edits: PhotoEdits, exact: Boolean 
 /**
  * Ultra HDR photos carry a second, small picture that says where the screen may shine brighter. It takes the same turns
  * and crop as the photo; under strokes and texts it goes dark, so that they do not glow in the shape of what they cover.
+ * Hidden parts are hidden here as well, or this picture would still show them.
  */
 @RequiresApi(34)
 private fun Gainmap.edited(edits: PhotoEdits): Gainmap {
@@ -169,7 +174,9 @@ private fun Gainmap.edited(edits: PhotoEdits): Gainmap {
     canvas.drawColor(Color.BLACK)
     drawEdited(canvas, source, edits, RectF(0f, 0f, contents.width.toFloat(), contents.height.toFloat())) {
         // A map with one channel is drawn as a mask in the colour of the paint.
-        canvas.drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE })
+        val white = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE }
+        canvas.drawBitmap(source, 0f, 0f, white)
+        if (edits.hidden.isNotEmpty()) drawHidden(canvas, edits.hidden, coarsePhoto(source, Color.BLACK, white), source.width, source.height, colors = null, cover = Color.BLACK)
         if (edits.strokes.isNotEmpty() || edits.texts.isNotEmpty()) {
             canvas.saveLayer(null, Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0f, 0f, 0f, 1f) }) })
             drawMarks(canvas, source, edits)
@@ -199,40 +206,52 @@ internal const val WORKING_SIDE = 4096
 
 /** Decode once, apply EXIF orientation, and bound working memory for large camera JPEGs to [maxSide]. */
 internal suspend fun loadEditingBitmap(context: Context, uri: Uri, maxSide: Int = WORKING_SIDE): Bitmap = withContext(Dispatchers.IO) {
-    val resolver = context.contentResolver
     try {
-        if (Build.VERSION.SDK_INT >= 28) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        if (Build.VERSION.SDK_INT < 28) decodeByFactory(context, uri, maxSide)
+        else try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
                 val scale = min(1f, maxSide.toFloat() / max(info.size.width, info.size.height))
                 decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
             }
-        } else {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true }
-                ?: throw EditException(R.string.edit_error_open_file)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw EditException(R.string.edit_error_format)
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
-            val bitmap = resolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: throw EditException(R.string.edit_error_format)
-            val orientation = resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
-            val transform = Matrix().apply {
-                when (orientation) {
-                    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
-                    ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
-                    ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
-                    ExifInterface.ORIENTATION_TRANSPOSE -> setValues(floatArrayOf(0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f))
-                    ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
-                    ExifInterface.ORIENTATION_TRANSVERSE -> setValues(floatArrayOf(0f, -1f, 0f, -1f, 0f, 0f, 0f, 0f, 1f))
-                    ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(270f)
-                }
-            }
-            if (transform.isIdentity) bitmap else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true).also { if (it !== bitmap) bitmap.recycle() }
+        } catch (refused: IOException) {
+            // Android 17 lets ImageDecoder use half a gigabyte and no more, however much is free. A progressive JPEG gets there
+            // from about 50 megapixels on in full size, and from about 90 when made smaller. BitmapFactory has no such limit,
+            // but it fills the missing part of a damaged file with grey, so a file reported as damaged stays an error.
+            if (refused is ImageDecoder.DecodeException || !fitsInFullSize(context, uri)) throw refused
+            decodeByFactory(context, uri, maxSide)
         }
     } catch (memory: OutOfMemoryError) {
         throw EditException(R.string.edit_error_memory_open, memory)
     }
+}
+
+private fun decodeByFactory(context: Context, uri: Uri, maxSide: Int): Bitmap {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds); true }
+        ?: throw EditException(R.string.edit_error_open_file)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw EditException(R.string.edit_error_format)
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
+    val bitmap = resolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+        })
+    } ?: throw EditException(R.string.edit_error_format)
+    val orientation = resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+    val transform = Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> setValues(floatArrayOf(0f, 1f, 0f, 1f, 0f, 0f, 0f, 0f, 1f))
+            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> setValues(floatArrayOf(0f, -1f, 0f, -1f, 0f, 0f, 0f, 0f, 1f))
+            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(270f)
+        }
+    }
+    return if (transform.isIdentity) bitmap else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true).also { if (it !== bitmap) bitmap.recycle() }
 }

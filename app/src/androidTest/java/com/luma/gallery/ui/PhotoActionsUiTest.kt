@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -19,9 +20,11 @@ import com.luma.gallery.MainActivity
 import com.luma.gallery.data.AppPreferences
 import com.luma.gallery.data.PhotoLayout
 import com.luma.gallery.data.StartPage
+import com.luma.gallery.video.CountingVideo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -34,7 +37,8 @@ import org.junit.runners.model.Statement
 /** Exercises the real activity against this run's own published JPEG, never existing user files. */
 @RunWith(AndroidJUnit4::class)
 class PhotoActionsUiTest {
-    private val compose = createAndroidComposeRule<MainActivity>()
+    // Resumes on the main thread, as the app does; otherwise the editor's loaded photo now and then never showed (see SearchWorkspaceTest).
+    private val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val suffix = UUID.randomUUID().toString().take(8)
     private val photoName = "gallery-actions-$suffix.jpg"
@@ -242,6 +246,68 @@ class PhotoActionsUiTest {
         assertTrue(photosIn(destinationPath).isEmpty())
         assertEquals(listOf(second), photosIn(secondPath))
         assertArrayEquals(originalBytes, originalContents())
+    }
+
+    @Test fun aCopySavedWhileEditingLiesNextToItsOriginalInTheViewer() {
+        openFixture("gallery-actions-$suffix")
+        val (edited, other) = compose.runOnIdle { model.photos.filter { it.uri == source.toString() || it.uri == second.toString() } }
+        compose.onNodeWithContentDescription(edited.name).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-edit").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("viewer-edit").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("editor-rotate").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("editor-rotate").performClick()
+        compose.onNodeWithTag("editor-save").performClick()
+        if (Build.VERSION.SDK_INT >= 30) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("editor-save-as-copy").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("editor-save-as-copy").performClick()
+        }
+        val copy = edited.name.removeSuffix(".jpg") + "_edited_"
+        fun shows(name: String) = compose.waitUntil(15_000) {
+            compose.onAllNodes(hasContentDescription(name, substring = true) and hasAnyAncestor(hasTestTag("photo-viewer"))).let { nodes ->
+                nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() }
+            }
+        }
+        fun swipe(move: TouchInjectionScope.() -> Unit) = compose.onNodeWithTag("photo-viewer-photo").performTouchInput(move)
+        try {
+            shows(copy)
+            compose.waitUntil(20_000) { model.photos.any { it.name.startsWith(copy) } }
+            swipe { swipeLeft() }
+            shows(other.name)
+            swipe { swipeRight() }
+            shows(copy)
+            swipe { swipeRight() }
+            shows(edited.name)
+        } finally {
+            photosIn(sourcePath).filter { uri ->
+                context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)!!.use { it.moveToFirst() && it.getString(0).startsWith(copy) }
+            }.forEach { context.contentResolver.delete(it, null, null) }
+        }
+    }
+
+    @Test fun aVideoCutAndReplacedFromTheViewerIsShownAnew() {
+        assumeTrue(Build.VERSION.SDK_INT >= 30)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.ACCESS_MEDIA_LOCATION)
+        val name = "gallery-actions-$suffix-video.mp4"
+        val video = CountingVideo(seconds = 6).create(context, sourcePath, name)
+        media += video
+        openFixture("gallery-actions-$suffix")
+        fun shown() = model.photos.find { it.isVideo && it.uri.endsWith("/${video.lastPathSegment}") }
+        compose.waitUntil(20_000) { (shown()?.durationMillis ?: 0) > 5_900 }
+        val tile = hasContentDescription(name, substring = true)
+        compose.waitUntil(20_000) { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tile).onFirst().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-edit").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("viewer-edit").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("cut-end").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("cut-end").performSemanticsAction(SemanticsActions.SetProgress) { it(3_000f) }
+        compose.onNodeWithTag("cut-save").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("editor-replace").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("editor-replace").performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("video-cutter").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(20_000) { shown()?.durationMillis in 2_900L..3_100L }
+        // The viewer's own time comes from the video it has loaded.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("0:03", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        CountingVideo.emptyBin(context)
     }
 
     @Test fun folderColumnSettingChangesActualFolderGridAndPersistsAcrossActivityRecreation() {

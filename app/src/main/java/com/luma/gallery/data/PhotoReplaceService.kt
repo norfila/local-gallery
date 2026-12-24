@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import com.luma.gallery.R
 import com.luma.gallery.image.fitsInFullSize
+import com.luma.gallery.video.videoTracks
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -27,7 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Puts an edited picture in the place of its original. The photo stays the same entry in Android's media list, and with
+ * Puts an edited photo or a cut video in the place of its original. The photo stays the same entry in Android's media list, and with
  * it its name, folder, albums and heart. Android has no way to bin the old version of an entry, so a proven copy of the
  * original goes to the bin first, and only then is the photo's file written. Whatever fails on the way, the original is
  * put back; should even that fail, it is in the bin.
@@ -44,9 +45,15 @@ class PhotoReplaceService(context: Context) {
         val uri = mediaStoreUri(photo) ?: return@withContext R.string.replace_not_library
         if (runCatching { moves.location(photo) }.isFailure) return@withContext R.string.replace_not_library
         // Only a JPEG can be written back as what it was; others would lose transparency, animation or raw data.
-        if (photo.mimeType.lowercase() !in setOf("image/jpeg", "image/jpg")) return@withContext R.string.replace_not_format
+        // Of videos an MP4: that is what a cut one is written as.
+        if (photo.mimeType.lowercase() !in setOf("image/jpeg", "image/jpg", "video/mp4")) return@withContext R.string.replace_not_format
         if (appContext.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED)
             return@withContext R.string.replace_needs_locations
+        if (photo.isVideo) {
+            val tracks = videoTracks(appContext, uri) ?: return@withContext R.string.replace_not_library
+            // A cut video has one of each.
+            return@withContext if (tracks.pictures > 1 || tracks.sounds > 1) R.string.replace_not_tracks else null
+        }
         val video = runCatching { resolver.openInputStream(uri)?.use(::containsVideo) }.getOrNull() ?: return@withContext R.string.replace_not_library
         when {
             video -> R.string.replace_not_motion
@@ -69,7 +76,7 @@ class PhotoReplaceService(context: Context) {
     }
 
     /**
-     * Replaces [photo] by the finished JPEG [edited], after [permission]. Returns once Android's media list knows the new
+     * Replaces [photo] by the finished file [edited], after [permission]. Returns once Android's media list knows the new
      * file. A failure is thrown as a [UserMessageException] and leaves the photo as it was. [written] runs right after
      * the photo's file has been written, for tests.
      */

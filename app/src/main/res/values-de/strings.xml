@@ -74,7 +74,15 @@
         <item quantity="other">%d Elemente gelöscht</item>
     </plurals>
     <string name="bin_title">Papierkorb</string>
-    <string name="bin_explanation">Elemente im Papierkorb werden nach 30 Tagen endgültig gelöscht. Es ist der Papierkorb von Android und wird mit anderen Galerie-Apps geteilt.</string>
+    <string name="bin_explanation">Gelöschte Fotos und Videos bleiben 30 Tage hier. Andere Galerie-Apps auf diesem Handy zeigen denselben Papierkorb.</string>
+    <string name="bin_info">Über den Papierkorb</string>
+    <string name="bin_last_deleted">Zuletzt gelöscht</string>
+    <plurals name="bin_deleted_on">
+        <item quantity="one">Wird am %1$s endgültig gelöscht</item>
+        <item quantity="other">Werden am %1$s endgültig gelöscht</item>
+    </plurals>
+    <string name="bin_first_deleted_on">Das erste wird am %1$s gelöscht</string>
+    <string name="bin_deleted_soon">Bald endgültig weg</string>
     <string name="bin_empty_action">Papierkorb leeren</string>
     <string name="bin_restore">Wiederherstellen</string>
     <string name="bin_delete_forever">Endgültig löschen</string>
@@ -85,10 +93,6 @@
     <plurals name="bin_empty_confirm_message">
         <item quantity="one">%d Element wird endgültig gelöscht.</item>
         <item quantity="other">%d Elemente werden endgültig gelöscht.</item>
-    </plurals>
-    <plurals name="bin_days_left">
-        <item quantity="one">%d Tag</item>
-        <item quantity="other">%d Tage</item>
     </plurals>
     <string name="selection_cancel">Auswahl aufheben</string>
     <plurals name="selected_count">
@@ -267,9 +271,17 @@
     <string name="stats_duration_minutes">%1$d Min.</string>
     <string name="stats_duration_seconds">%1$d Sek.</string>
     <string name="stats_section_years">Nach Jahr</string>
-    <string name="stats_year_all">Alles aus %1$s</string>
-    <string name="stats_show_months">Monate zeigen</string>
-    <string name="stats_hide_months">Monate ausblenden</string>
+    <string name="stats_graph">Fotos im Lauf der Zeit</string>
+    <string name="stats_graph_nothing">Nichts ausgewählt</string>
+    <string name="stats_tap_year">Jahr antippen</string>
+    <string name="stats_graph_years">Jahre</string>
+    <string name="stats_graph_months">Monate</string>
+    <string name="stats_year_before">Jahr davor</string>
+    <string name="stats_year_after">Jahr danach</string>
+    <plurals name="stats_items">
+        <item quantity="one">%1$s Element</item>
+        <item quantity="other">%1$s Elemente</item>
+    </plurals>
     <string name="stats_undated">Ohne Datum</string>
     <string name="stats_section_places">Orte</string>
     <string name="stats_location_permission">Erlaube den Zugriff auf Fotostandorte, um Fotos mit GPS und die Länder zu zählen, in denen sie entstanden sind. Die Koordinaten bleiben auf deinem Gerät.</string>
@@ -345,6 +357,8 @@
     <string name="welcome_action">Meine Mediathek öffnen</string>
     <string name="welcome_footer">AUF DEINEM GERÄT. IN DEINER HAND.</string>
     <string name="editor_copy_saved">Bearbeitete Kopie gespeichert</string>
+    <string name="editor_copy_saved_smaller">Kopie mit weniger Pixeln gespeichert. Für die volle Größe ist das Foto zu groß.</string>
+    <string name="copy_saved_elsewhere">Ordner: %1$s</string>
     <string name="move_done">In Ordner verschoben</string>
     <plurals name="move_done_count">
         <item quantity="one">%d Element in Ordner verschoben</item>
@@ -675,7 +689,7 @@
     <!-- Photo editor -->
     <string name="editor_close">Editor schließen</string>
     <string name="editor_discard_title">Bearbeitungen verwerfen?</string>
-    <string name="editor_discard_message">Deine Änderungen an diesem Foto gehen verloren. Das Original bleibt unverändert.</string>
+    <string name="editor_discard_message">Deine Änderungen gehen verloren. Das Original bleibt unverändert.</string>
     <string name="editor_discard">Verwerfen</string>
     <string name="editor_keep">Weiter bearbeiten</string>
     <string name="editor_saving">Wird gespeichert…</string>
@@ -687,20 +701,46 @@
     <string name="editor_replace">Original ersetzen</string>
     <string name="editor_replace_hint">Das alte Foto kommt in den Papierkorb und lässt sich wiederherstellen.</string>
     <string name="editor_replaced">Foto ersetzt. Das alte liegt im Papierkorb.</string>
-    <string name="replace_not_library">Geht nur bei Fotos in deiner Mediathek.</string>
-    <string name="replace_not_hidden">Geht bei versteckten Fotos nicht.</string>
-    <string name="replace_not_format">Geht bei diesem Bildformat nicht.</string>
+    <string name="replace_not_library">Geht nur bei Fotos und Videos in deiner Mediathek.</string>
+    <string name="replace_not_hidden">Geht bei versteckten Fotos und Videos nicht.</string>
+    <string name="replace_not_format">Geht bei diesem Dateiformat nicht.</string>
     <string name="replace_not_motion">Dieses Foto enthält ein kurzes Video, das verloren ginge.</string>
     <string name="replace_not_memory">Dieses Foto ist für den freien Arbeitsspeicher zu groß. Schließe andere Apps und versuche es erneut.</string>
-    <string name="replace_needs_locations">Erlaube Gallery zuerst den Zugriff auf Fotostandorte. Sonst ginge der Standort des Fotos verloren.</string>
-    <string name="replace_denied">Android hat Gallery nicht erlaubt, dieses Foto zu ändern. Es ist unverändert.</string>
-    <string name="replace_failed">Das Foto konnte nicht ersetzt werden. Es ist unverändert.</string>
-    <string name="replace_failed_in_bin">Das Foto konnte nicht ersetzt werden und ist möglicherweise beschädigt. Das Original liegt im Papierkorb: Stelle es dort wieder her.</string>
+    <string name="replace_needs_locations">Erlaube Gallery zuerst den Zugriff auf Fotostandorte. Sonst ginge der Standort verloren.</string>
+    <string name="replace_denied">Android hat Gallery nicht erlaubt, das Original zu ändern. Es ist unverändert.</string>
+    <string name="replace_failed">Das Ersetzen hat nicht geklappt. Das Original ist unverändert.</string>
+    <string name="replace_failed_in_bin">Das Ersetzen hat nicht geklappt, und die Datei ist möglicherweise beschädigt. Das Original liegt im Papierkorb: Stelle es dort wieder her.</string>
+    <string name="replace_not_tracks">Dieses Video hat mehrere Bild- oder Tonspuren. Nur je eine bliebe erhalten.</string>
+    <string name="replace_not_quality">Dieses Handy kann Größe oder HDR des Videos beim Schneiden an dieser Stelle nicht erhalten. Das Original ist unverändert. Du kannst eine Kopie speichern.</string>
+    <string name="cut_title">Video speichern</string>
+    <string name="cut_replace_hint">Das alte Video kommt in den Papierkorb und lässt sich wiederherstellen.</string>
+    <string name="cut_replaced">Video ersetzt. Das alte liegt im Papierkorb.</string>
+    <string name="cut_copy_saved">Geschnittene Kopie gespeichert</string>
+    <string name="cut_copy_saved_lower">Geschnittene Kopie gespeichert. Größe oder HDR des Videos konnte dieses Handy nicht erhalten.</string>
+    <string name="cut_hint">Zum Schneiden die Enden ziehen</string>
+    <string name="cut_start">Anfang</string>
+    <string name="cut_end">Ende</string>
+    <string name="cut_length">Länge</string>
+    <string name="cut_start_earlier">Anfang früher</string>
+    <string name="cut_start_later">Anfang später</string>
+    <string name="cut_end_earlier">Ende früher</string>
+    <string name="cut_end_later">Ende später</string>
+    <string name="cut_error_open">Dieses Video konnte nicht zum Schneiden geöffnet werden.</string>
+    <string name="cut_error_save">Das Video konnte nicht gespeichert werden. Das Original ist unverändert.</string>
+    <string name="cut_error_space">Es ist nicht genug Speicherplatz frei, um dieses Video zu speichern.</string>
     <string name="editor_crop">Zuschnitt</string>
     <string name="editor_adjust">Anpassen</string>
     <string name="editor_filters">Filter</string>
     <string name="editor_draw">Zeichnen</string>
     <string name="editor_tool_text">Text</string>
+    <string name="editor_hide">Verdecken</string>
+    <string name="editor_hide_hint">Zum Verdecken über das Foto ziehen</string>
+    <string name="editor_hidden_parts">verdeckte Stellen: %1$d</string>
+    <string name="hide_cover">Abdecken</string>
+    <string name="hide_blur">Unscharf</string>
+    <string name="hide_pixelate">Verpixeln</string>
+    <string name="hide_area">Fläche</string>
+    <string name="hide_brush">Pinsel</string>
     <string name="editor_canvas">Foto in Bearbeitung</string>
     <string name="editor_canvas_state">Zeichnungen: %1$d, Texte: %2$d, %3$d Grad, %4$s</string>
     <string name="editor_mirrored">gespiegelt</string>
@@ -759,14 +799,13 @@
     <string name="crop_tall">9:16</string>
     <string name="editor_crop_none">nicht zugeschnitten</string>
     <string name="editor_crop_size">zugeschnitten auf %1$d × %2$d px</string>
-    <string name="edit_error_video">Videos können nicht bearbeitet werden.</string>
     <string name="edit_error_open">Dieses Foto konnte nicht zum Bearbeiten geöffnet werden.</string>
     <string name="edit_error_open_file">Dieses Foto konnte nicht geöffnet werden.</string>
     <string name="edit_error_format">Dieses Fotoformat kann nicht bearbeitet werden.</string>
     <string name="edit_error_memory_open">Nicht genug freier Speicher, um dieses Foto zu bearbeiten. Schließe andere Fotos und versuche es erneut.</string>
     <string name="edit_error_memory_save">Nicht genug freier Speicher, um diese Kopie zu speichern. Schließe andere Apps und versuche es erneut.</string>
     <string name="edit_error_save">Die Kopie konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
-    <string name="edit_error_overwrite">Wähle eine neue Datei. Das Originalfoto kann nicht überschrieben werden.</string>
+    <string name="edit_error_overwrite">Wähle eine neue Datei. Das Original kann nicht überschrieben werden.</string>
     <string name="edit_error_create">Die bearbeitete Kopie konnte nicht erstellt werden.</string>
     <string name="edit_error_location">Wähle einen Speicherort für die bearbeitete Kopie.</string>
     <string name="edit_error_encode">Die bearbeitete Kopie konnte nicht kodiert werden.</string>

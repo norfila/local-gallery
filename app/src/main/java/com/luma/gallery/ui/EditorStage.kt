@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -74,7 +76,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.luma.gallery.R
 import com.luma.gallery.image.CropRect
+import com.luma.gallery.image.HiddenPart
 import com.luma.gallery.image.InkKind
+import com.luma.gallery.image.InkPoint
 import com.luma.gallery.image.InkStroke
 import com.luma.gallery.image.PhotoEdits
 import com.luma.gallery.image.PhotoText
@@ -130,6 +134,7 @@ internal fun EditorStage(state: EditorState, loadError: String?, sideways: Boole
             val hint = when {
                 state.comparing -> R.string.editor_original
                 state.tool == EditorTool.TEXT && state.typing == null && state.shown.texts.isEmpty() -> R.string.editor_text_hint
+                state.tool == EditorTool.HIDE && state.shown.hidden.isEmpty() -> R.string.editor_hide_hint
                 state.tool == EditorTool.CROP && state.shown.crop.isFull -> R.string.editor_crop_hint
                 else -> null
             }
@@ -138,7 +143,7 @@ internal fun EditorStage(state: EditorState, loadError: String?, sideways: Boole
             if (hint != null) Text(stringResource(hint), Modifier.align(Alignment.TopCenter)
                 .padding(top = if (hint == R.string.editor_crop_hint && above < 30f) 30.dp else 10.dp)
                 .background(Color(0xB8111713), CircleShape).padding(horizontal = 12.dp, vertical = 5.dp).testTag("editor-hint"),
-                color = Color.White, style = MaterialTheme.typography.labelMedium)
+                color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
             // Not with Crop: it would lie on the corner of the frame.
             if (state.isEdited && state.typing == null && state.tool != EditorTool.CROP) CompareButton(state, Modifier.align(Alignment.BottomEnd).padding(8.dp))
         } else if (loadError != null) Text(loadError, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
@@ -168,7 +173,8 @@ private fun EditorCanvas(state: EditorState) {
     val crop = if (edits.crop.isFull || geometry == null) stringResource(R.string.editor_crop_none)
         else stringResource(R.string.editor_crop_size, (edits.crop.width * geometry.rotatedWidth).roundToInt(), (edits.crop.height * geometry.rotatedHeight).roundToInt())
     val summary = stringResource(R.string.editor_canvas_state, edits.strokes.size, edits.texts.size, edits.quarterTurns * 90, crop) +
-        if (edits.mirrored) ", " + stringResource(R.string.editor_mirrored) else ""
+        (if (edits.mirrored) ", " + stringResource(R.string.editor_mirrored) else "") +
+        if (edits.hidden.isNotEmpty()) ", " + stringResource(R.string.editor_hidden_parts, edits.hidden.size) else ""
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
     val write = stringResource(R.string.editor_add_text)
@@ -184,12 +190,13 @@ private fun EditorCanvas(state: EditorState) {
                 EditorTool.CROP -> cropGestures(state)
                 EditorTool.DRAW -> drawGestures(state)
                 EditorTool.TEXT -> textGestures(state)
+                EditorTool.HIDE -> hideGestures(state)
                 else -> Unit
             }
         }) {
         val shown = if (state.comparing) PhotoEdits() else state.onStage(state.shown).withTyped(state.typing)
         val viewport = state.geometry(shown)!!.viewport(size.width, size.height)
-        drawPhotoEdits(drawContext.canvas.nativeCanvas, image, shown, viewport)
+        drawPhotoEdits(drawContext.canvas.nativeCanvas, image, shown, viewport, state.coarse)
         if (state.comparing) return@Canvas
         if (state.tool == EditorTool.CROP) drawCropFrame(viewport.left, viewport.top, viewport.width(), viewport.height(), state.shown.crop, density)
         if (state.tool == EditorTool.TEXT && state.typing == null) state.currentText?.let { text ->
@@ -303,20 +310,54 @@ private suspend fun PointerInputScope.drawGestures(state: EditorState) {
         down.consume()
         try {
             if (kind == null || kind.freehand) follow(down.position.x, down.position.y)
-            do {
-                val event = awaitPointerEvent()
-                val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (pointer.pressed && pointer.position != pointer.previousPosition) follow(pointer.position.x, pointer.position.y)
-                pointer.consume()
-            } while (event.changes.any { it.id == down.id && it.pressed })
+            followFinger(down) { follow(it.x, it.y) }
             // A tap with a shape would leave a mark too small to see.
-            if (kind == null || kind.freehand || (stroke.points.size == 2 && stroke.isVisible(geometry.width, geometry.height, sourceReach))) state.settle()
+            if (kind == null || kind.freehand || (stroke.points.size == 2 && stroke.points.isVisible(geometry.width, geometry.height, sourceReach))) state.settle()
         } finally { state.live = null }
     }
 }
 
-private fun InkStroke.isVisible(width: Int, height: Int, atLeast: Float) =
-    Offset((points[1].x - points[0].x) * width, (points[1].y - points[0].y) * height).getDistance() >= atLeast
+/** Calls [moved] with every new place of the finger until it lifts. */
+private suspend fun AwaitPointerEventScope.followFinger(down: PointerInputChange, moved: (Offset) -> Unit) {
+    do {
+        val event = awaitPointerEvent()
+        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+        if (pointer.pressed && pointer.position != pointer.previousPosition) moved(pointer.position)
+        pointer.consume()
+    } while (event.changes.any { it.id == down.id && it.pressed })
+}
+
+/** Whether two points are far enough apart for a shape between them to be seen. */
+private fun List<InkPoint>.isVisible(width: Int, height: Int, atLeast: Float) =
+    Offset((this[1].x - this[0].x) * width, (this[1].y - this[0].y) * height).getDistance() >= atLeast
+
+/** Pull up an area or paint over the photo; what is hidden shows at once. */
+private suspend fun PointerInputScope.hideGestures(state: EditorState) {
+    val smallest = 8.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        if (state.busy) return@awaitEachGesture
+        val edits = state.edits
+        val geometry = state.geometry(edits) ?: return@awaitEachGesture
+        val viewport = state.viewport(geometry)
+        if (!viewport.contains(down.position.x, down.position.y)) return@awaitEachGesture
+        val first = geometry.sourcePoint(down.position.x, down.position.y, viewport)
+        val painting = state.hideBrush
+        var part = HiddenPart(state.hideKind, listOf(first), if (painting) state.toSource(state.hideSize) else null)
+        fun show() { state.live = edits.copy(hidden = edits.hidden + part) }
+        down.consume()
+        try {
+            if (painting) show()
+            followFinger(down) {
+                val point = geometry.sourcePoint(it.x, it.y, viewport)
+                part = part.copy(points = if (painting) part.points + point else listOf(first, point))
+                show()
+            }
+            // A tap would leave an area too small to see.
+            if (painting || (part.points.size == 2 && part.points.isVisible(geometry.width, geometry.height, smallest * geometry.crop.width() / viewport.width()))) state.settle()
+        } finally { state.live = null }
+    }
+}
 
 /**
  * Tap the photo to write; tap a text to choose it and once more to change its words. One finger drags a text, its corner or

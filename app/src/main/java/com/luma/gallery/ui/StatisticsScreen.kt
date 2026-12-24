@@ -48,8 +48,6 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -90,11 +88,9 @@ import com.luma.gallery.data.formatNumber
 import com.luma.gallery.data.libraryStats
 import java.text.NumberFormat
 import java.time.Instant
-import java.time.Month
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -130,7 +126,7 @@ private object LastStatistics {
 }
 
 @Composable
-fun StatisticsScreen(
+internal fun StatisticsScreen(
     photos: List<Photo>,
     hasLocationPermission: Boolean,
     onRequestLocation: () -> Unit,
@@ -140,6 +136,8 @@ fun StatisticsScreen(
     bottomContentPadding: Dp = 24.dp,
     /** Kept by the caller, so Back from a tapped line returns to the same place on the page. */
     listState: LazyListState = rememberLazyListState(),
+    /** Kept by the caller for the same reason. */
+    graph: YearGraphState = rememberYearGraphState(),
     /** The cards to show below the overview, and how to change that choice. */
     sections: Set<StatisticsSection> = StatisticsSection.defaults,
     onSectionShown: (StatisticsSection, Boolean) -> Unit = { _, _ -> },
@@ -205,7 +203,7 @@ fun StatisticsScreen(
         }
         item { StatSection(stringResource(R.string.stats_section_overview)) { Overview(current, locale, ::number) } }
         if (StatisticsSection.YEARS in sections && current.years.isNotEmpty()) item {
-            StatSection(stringResource(R.string.stats_section_years)) { Years(current.years, current.undated, locale, ::number, onFilter) }
+            StatSection(stringResource(R.string.stats_section_years)) { Years(current.years, current.undated, locale, ::number, onFilter, graph) }
         }
         if (StatisticsSection.PLACES in sections) item { StatSection(stringResource(R.string.stats_section_places)) { Places(current, hasLocationPermission, onRequestLocation, locale, ::number, onFilter, onCountry) } }
         if (StatisticsSection.FAVORITES in sections && current.favorites.count > 0) item {
@@ -342,31 +340,10 @@ private fun duration(millis: Long): String {
     }
 }
 
-/** Years open to their months; the first line inside opens the whole year in the library. */
+/** The graph over the years, and below it how many items have no date to place them by. */
 @Composable
-private fun Years(years: List<YearStat>, undated: Int, locale: Locale, number: (Int) -> String, onFilter: (PhotoQuery) -> Unit) {
-    var open by rememberSaveable { mutableStateOf<Int?>(null) }
-    val most = years.maxOf { it.count }
-    years.forEachIndexed { index, year ->
-        if (index > 0) SettingsRowDivider()
-        val expanded = open == year.year
-        StatLine(
-            label = year.year.toString(), count = number(year.count), fraction = year.count.toFloat() / most,
-            tag = "stat-year-${year.year}", trailing = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-            clickLabel = stringResource(if (expanded) R.string.stats_hide_months else R.string.stats_show_months),
-            onClick = { open = if (expanded) null else year.year },
-        )
-        if (expanded) {
-            val busiest = year.months.maxOf { it.count }
-            StatLine(stringResource(R.string.stats_year_all, year.year.toString()), number(year.count), null, "stat-year-all-${year.year}",
-                indent = true, clickLabel = stringResource(R.string.stats_open_photos), onClick = { onFilter(year.filter) })
-            year.months.forEach { month ->
-                StatLine(Month.of(month.month).getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { it.titlecase(locale) },
-                    number(month.count), month.count.toFloat() / busiest, "stat-month-${year.year}-${month.month}", indent = true,
-                    clickLabel = stringResource(R.string.stats_open_photos), onClick = { onFilter(month.filter) })
-            }
-        }
-    }
+private fun Years(years: List<YearStat>, undated: Int, locale: Locale, number: (Int) -> String, onFilter: (PhotoQuery) -> Unit, graph: YearGraphState) {
+    YearGraph(years, locale, number, onFilter, graph)
     if (undated > 0) {
         SettingsRowDivider()
         StatLine(stringResource(R.string.stats_undated), number(undated), null, "stat-undated")
@@ -508,8 +485,6 @@ private fun StatLine(
     fraction: Float?,
     tag: String,
     detail: String? = null,
-    indent: Boolean = false,
-    trailing: androidx.compose.ui.graphics.vector.ImageVector? = null,
     clickLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -519,7 +494,7 @@ private fun StatLine(
             .then(if (onClick != null) Modifier.clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick) else Modifier.semantics(mergeDescendants = true) {})
             .testTag(tag)
             .heightIn(min = 52.dp)
-            .padding(start = if (indent) 32.dp else 16.dp, end = if (onClick != null) 10.dp else 16.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = if (onClick != null) 10.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -529,7 +504,7 @@ private fun StatLine(
                 Spacer(Modifier.width(10.dp))
             }
             Text(count, style = MaterialTheme.typography.labelLarge, color = colors.primary)
-            if (onClick != null) Icon(trailing ?: Icons.Outlined.ChevronRight, null, Modifier.padding(start = 4.dp).size(20.dp), tint = colors.onSurfaceVariant)
+            if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, Modifier.padding(start = 4.dp).size(20.dp), tint = colors.onSurfaceVariant)
         }
         if (fraction != null) {
             // The bar only repeats the number beside it, so screen readers skip it.

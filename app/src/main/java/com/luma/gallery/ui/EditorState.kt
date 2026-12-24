@@ -14,16 +14,18 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import com.luma.gallery.image.Adjustment
+import com.luma.gallery.image.CoarsePhoto
 import com.luma.gallery.image.CropRect
 import com.luma.gallery.image.EditGeometry
 import com.luma.gallery.image.EditHistory
+import com.luma.gallery.image.HideKind
 import com.luma.gallery.image.InkKind
 import com.luma.gallery.image.PhotoEdits
 import com.luma.gallery.image.PhotoText
 import com.luma.gallery.image.sourceAngle
 import kotlin.math.min
 
-internal enum class EditorTool { CROP, ADJUST, FILTERS, DRAW, TEXT }
+internal enum class EditorTool { CROP, ADJUST, FILTERS, DRAW, TEXT, HIDE }
 
 /** A text while it is being typed; it becomes a step of the history when the typing ends. */
 internal data class Typing(val text: PhotoText, val isNew: Boolean, val field: TextFieldValue)
@@ -34,9 +36,11 @@ internal class EditorState {
     var bitmap by mutableStateOf<Bitmap?>(null)
     /** The photo at a small size, for the previews of the filters. */
     var thumbnail by mutableStateOf<Bitmap?>(null)
+    /** What hidden parts are filled with. */
+    var coarse by mutableStateOf<CoarsePhoto?>(null)
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
-    var history by mutableStateOf(EditHistory())
+    var history by mutableStateOf(EditHistory(PhotoEdits()))
         private set
     /** What a finger is just doing; it becomes one step when the finger lifts. */
     var live by mutableStateOf<PhotoEdits?>(null)
@@ -56,6 +60,11 @@ internal class EditorState {
     var inkSize by mutableFloatStateOf(6f)
     /** The row of colours shows the size instead. */
     var sizing by mutableStateOf(false)
+
+    var hideKind by mutableStateOf(HideKind.COVER)
+    /** Hide by painting instead of by pulling up an area. */
+    var hideBrush by mutableStateOf(false)
+    var hideSize by mutableFloatStateOf(26f)
 
     var selectedText by mutableLongStateOf(0L)
     var typing by mutableStateOf<Typing?>(null)

@@ -117,6 +117,8 @@ dependencies {
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-ui:1.8.0")
+    // Cuts videos. Every media3 part has to have the same version.
+    implementation("androidx.media3:media3-transformer:1.8.0")
     implementation("org.maplibre.gl:android-sdk:13.6.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

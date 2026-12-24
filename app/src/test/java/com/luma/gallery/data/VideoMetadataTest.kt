@@ -8,6 +8,7 @@ class VideoMetadataTest {
         assertEquals(48.137 to 11.575, parseVideoLocation("+48.1370+011.5750/"))
         assertEquals(-33.86 to 151.2, parseVideoLocation("-33.8600+151.2000+0030.0/"))
         assertEquals(0.0 to 0.0, parseVideoLocation("+00.0000+000.0000/"))
+        assertEquals(5.137 to 11.575, parseVideoLocation("+5.1370+11.5750/"))
         for (value in listOf(null, "", "48,11", "+91.0+011.0/", "+48.0-181.0/", "NaN")) assertNull(parseVideoLocation(value))
     }
 

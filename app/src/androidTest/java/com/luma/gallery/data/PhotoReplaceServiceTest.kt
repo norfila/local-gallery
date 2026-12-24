@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
 import android.graphics.Gainmap
 import android.graphics.Paint
 import android.net.Uri
@@ -17,14 +18,18 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.luma.gallery.R
 import com.luma.gallery.image.CropRect
+import com.luma.gallery.image.HiddenPart
+import com.luma.gallery.image.HideKind
 import com.luma.gallery.image.InkPoint
 import com.luma.gallery.image.InkStroke
 import com.luma.gallery.image.PhotoEdits
+import com.luma.gallery.image.PhotoLook
 import com.luma.gallery.image.loadEditingBitmap
 import com.luma.gallery.image.rebuilt
 import com.luma.gallery.image.saveEditedCopy
 import com.luma.gallery.image.withEditedFile
 import com.luma.gallery.image.writeEditedPhoto
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
@@ -153,7 +158,8 @@ class PhotoReplaceServiceTest {
         val edits = PhotoEdits(crop = CropRect(.25f, .25f, 1f, 1f), strokes = listOf(InkStroke(listOf(InkPoint(.5f, .5f), InkPoint(.8f, .5f)), Color.RED, .02f)))
         val working = loadEditingBitmap(context, Uri.parse(photo.uri))
         val shown = com.luma.gallery.image.renderPhotoEdits(working, edits)
-        val saved = saveEditedCopy(context, photo, working, edits).also(created::add)
+        val saved = saveEditedCopy(context, photo, working, edits).also { assertTrue(it.fullSize) }.uri.also(created::add)
+        assertEquals(folder, resolver.query(saved, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)!!.use { it.moveToFirst(); it.getString(0) })
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(saved)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
         assertEquals(3000 to 4500, bounds.outWidth to bounds.outHeight)
@@ -165,6 +171,46 @@ class PhotoReplaceServiceTest {
                 listOf(Color.red(one) - Color.red(other), Color.green(one) - Color.green(other), Color.blue(one) - Color.blue(other)).all { abs(it) < 24 })
         }
         shown.recycle(); result.recycle(); working.recycle()
+    }
+
+    /** A flat progressive JPEG of 59 megapixels, whose unpacking takes about 590 MB, more than Android 17 allows by itself. */
+    @Test fun aPhotoBeyondAndroidsOwnLimitIsSavedInFullSize() = runBlocking {
+        val huge = instrumentation.context.assets.open("progressive-59mp.jpg.gzipped").use { java.util.zip.GZIPInputStream(it).readBytes() }
+        val photo = photo(create(huge))
+        val uri = Uri.parse(photo.uri)
+        // Less memory than that is free on some test devices; then there is nothing to try.
+        assumeTrue(com.luma.gallery.image.fitsInFullSize(context, uri))
+        val working = loadEditingBitmap(context, uri)
+        assertEquals(4096, working.width)
+        val copy = saveEditedCopy(context, photo, working, PhotoEdits(quarterTurns = 1))
+        created += copy.uri
+        assertTrue(copy.fullSize)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(copy.uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        assertEquals(5760 to 10240, bounds.outWidth to bounds.outHeight)
+        // Sky above, water below: turned clockwise, the sky is on the right.
+        val turned = resolver.openInputStream(copy.uri)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 16 }) }!!
+        assertTrue(Color.blue(turned.getPixel(turned.width - 20, 300)) > 140)
+        assertTrue(Color.blue(turned.getPixel(20, 300)) < 110)
+        turned.recycle(); working.recycle()
+    }
+
+    @Test fun aPhotoThatCannotBeReadInFullSizeIsSavedSmallerAndNeverReplaced() = runBlocking {
+        val whole = jpeg(6000, 3375)
+        val working = photo(create(whole)).let { loadEditingBitmap(context, Uri.parse(it.uri)) }
+        // Its end is missing: the size can be read, the whole picture cannot.
+        val broken = photo(create(whole.copyOf(whole.size / 2)))
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val smaller = saveEditedCopy(context, broken, working, PhotoEdits(quarterTurns = 1))
+        created += smaller.uri
+        assertFalse(smaller.fullSize)
+        resolver.openInputStream(smaller.uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+        assertEquals(2304 to 4096, bounds.outWidth to bounds.outHeight)
+        withEditedFile(context) { file ->
+            val failure = runCatching { writeEditedPhoto(context, broken, working, PhotoEdits(quarterTurns = 1), file, exact = true) }.exceptionOrNull()
+            assertTrue("$failure", failure is UserMessageException)
+        }
+        working.recycle()
     }
 
     @Test fun anHdrPhotoStaysOneWithItsBrightnessMapTurnedAndCroppedAlong() = runBlocking {
@@ -182,7 +228,9 @@ class PhotoReplaceServiceTest {
         val photo = photo(create(bytes))
         assertTrue("The test photo is one", loadEditingBitmap(context, Uri.parse(photo.uri)).hasGainmap())
         // Turned clockwise, the bright half is on top; a stroke crosses it.
-        val edits = PhotoEdits(quarterTurns = 1, strokes = listOf(InkStroke(listOf(InkPoint(.25f, .2f), InkPoint(.25f, .8f)), Color.RED, .2f)))
+        // The corner on the upper left of the turned photo is blurred, the one beside it covered.
+        val edits = PhotoEdits(quarterTurns = 1, strokes = listOf(InkStroke(listOf(InkPoint(.25f, .2f), InkPoint(.25f, .8f)), Color.RED, .2f)),
+            hidden = listOf(HiddenPart(HideKind.BLUR, listOf(InkPoint(0f, .8f), InkPoint(.1f, 1f))), HiddenPart(HideKind.COVER, listOf(InkPoint(0f, 0f), InkPoint(.1f, .2f)))))
         edit(photo, edits) { PhotoReplaceService(context).replace(photo, it) }
         val uri = Uri.parse(photo.uri)
         val saved = loadEditingBitmap(context, uri)
@@ -199,9 +247,38 @@ class PhotoReplaceServiceTest {
             Canvas(copy).apply { drawColor(Color.BLACK); drawBitmap(source, 0f, 0f, Paint().apply { color = Color.WHITE }) } } }
         fun light(x: Float, y: Float) = Color.red(contents.getPixel((contents.width * x).toInt(), (contents.height * y).toInt()))
         assertTrue("Bright above: ${light(.05f, .05f)}", light(.05f, .05f) > 200)
+        assertTrue("Dark where it is covered: ${light(.95f, .05f)}", light(.95f, .05f) < 40)
         assertTrue("Dark below: ${light(.5f, .9f)}", light(.5f, .9f) < 40)
         assertTrue("Dark under the stroke: ${light(.5f, .25f)}", light(.5f, .25f) < 40)
         assertEquals("The rating is in the same packet", 4, MetadataRating.fromXmp(resolver.openInputStream(uri)!!.use { ExifInterface(it).getAttributeBytes(ExifInterface.TAG_XMP) }))
+    }
+
+    /** As phones write it: larger than the window works with, in the wide colours, the brightness map with one channel. */
+    @Test fun aLargeHdrPhotoWithAOneChannelMapIsCopiedAndReplacedInFullSize() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 34)
+        val map = Bitmap.createBitmap(1500, 1000, Bitmap.Config.ALPHA_8).apply { Canvas(this).drawRect(0f, 0f, 750f, 1000f, Paint().apply { color = Color.WHITE }) }
+        val source = Bitmap.createBitmap(6000, 4000, Bitmap.Config.ARGB_8888, true, ColorSpace.get(ColorSpace.Named.DISPLAY_P3)).apply {
+            eraseColor(Color.GRAY)
+            gainmap = Gainmap(map).apply { setRatioMax(4f, 4f, 4f); displayRatioForFullHdr = 4f }
+        }
+        val bytes = ByteArrayOutputStream().also { source.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+        source.recycle()
+        val photo = photo(create(bytes))
+        val working = loadEditingBitmap(context, Uri.parse(photo.uri))
+        assertEquals(4096, working.width)
+        assertEquals(Bitmap.Config.ALPHA_8, working.gainmap!!.gainmapContents.config)
+        val edits = PhotoEdits(quarterTurns = 1, look = PhotoLook.WARM)
+        val copy = saveEditedCopy(context, photo, working, edits)
+        working.recycle()
+        created += copy.uri
+        assertTrue(copy.fullSize)
+        edit(photo, edits) { PhotoReplaceService(context).replace(photo, it) }
+        for (uri in listOf(copy.uri, Uri.parse(photo.uri))) {
+            val saved = loadEditingBitmap(context, uri, Int.MAX_VALUE)
+            assertEquals(4000 to 6000, saved.width to saved.height)
+            assertTrue("Still an HDR photo: $uri", saved.hasGainmap())
+            saved.recycle()
+        }
     }
 
     private suspend fun <T> edit(photo: Photo, edits: PhotoEdits, use: suspend (File) -> T): T {

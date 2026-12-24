@@ -191,7 +191,10 @@ fun PhotoViewer(
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pager = rememberPagerState(initialPage = photos.indexOfFirst { it.uri == initialUri }.coerceAtLeast(0)) { photos.size }
+    // The pager asks for the number of pages and for each page at different moments. Both come from here: a list that has
+    // just become longer or shorter, by a saved copy or a deleted photo, would crash it otherwise.
+    val pages by rememberUpdatedState(photos)
+    val pager = rememberPagerState(initialPage = photos.indexOfFirst { it.uri == initialUri }.coerceAtLeast(0)) { pages.size }
     var chromeVisible by rememberSaveable { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var detailsProgress by remember { mutableFloatStateOf(0f) }
@@ -244,8 +247,9 @@ fun PhotoViewer(
     LaunchedEffect(photo.uri) {
         currentOnPhotoShown(photo)
         overflowOpen = false
-        video.load(photo.takeIf { it.isVideo })
     }
+    // Also when the video has been replaced by a cut one.
+    LaunchedEffect(photo.uri, photo.dateModified, photo.size) { video.load(photo.takeIf { it.isVideo }) }
     // Once the photo on screen is sharp, the photos beside it are read as well, so a swipe shows them sharp at once rather
     // than their thumbnails first. Not while a swipe is under way: on older phones the reading would compete with it.
     var loadedUri by remember { mutableStateOf<String?>(null) }
@@ -491,12 +495,12 @@ fun PhotoViewer(
             ) {
                 HorizontalPager(
                     state = pager,
-                    key = { photos[it].uri },
+                    key = { pages.getOrNull(it)?.uri ?: it },
                     userScrollEnabled = !zoomed,
                     // Each page fills the pager, so this is the size a page asks Coil for.
                     modifier = Modifier.fillMaxSize().onSizeChanged { pageSize = it },
                 ) { index ->
-                    val page = photos[index]
+                    val page = pages.getOrNull(index) ?: return@HorizontalPager
                     val active = index == pager.currentPage
                     if (page.isVideo) {
                         // Its button in the middle fades as the video is pulled and is gone once it is let go: flicked away
@@ -546,7 +550,8 @@ fun PhotoViewer(
                     onShare = { sharePhotos(context, listOf(photo)) },
                     favorite = photo.favorite,
                     onFavorite = onFavorite?.takeIf { canFavorite(photo) }?.let { mark -> { mark(photo) } },
-                    onEdit = onEdit?.takeIf { !photo.isVideo }?.let { edit -> { edit(photo) } },
+                    // The editor plays the video itself and needs the phone's decoder; the last picture stays here.
+                    onEdit = onEdit?.let { edit -> { if (photo.isVideo) video.player.stop(); edit(photo) } },
                     onDelete = onDelete?.let { delete -> { delete(photo) } },
                     onDetails = { animateDetails(1f) },
                 )
@@ -889,11 +894,12 @@ private class ViewerVideo(val player: ExoPlayer) {
     var fitted by mutableStateOf(false)
     var durationMs by mutableLongStateOf(0L)
     var muted by mutableStateOf(false)
-    private var currentUri: String? = null
+    private var current: Triple<String, Long, Long>? = null
 
     fun load(photo: Photo?) {
-        if (photo?.uri == currentUri) return
-        currentUri = photo?.uri
+        val next = photo?.let { Triple(it.uri, it.dateModified, it.size) }
+        if (next == current) return
+        current = next
         rendered = false
         shape = 0f
         fitted = false
@@ -915,6 +921,12 @@ private class ViewerVideo(val player: ExoPlayer) {
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.play()
         }
+    }
+
+    fun seekTo(moment: Long) {
+        // Stopped for the editor, it would show nothing.
+        if (player.playbackState == Player.STATE_IDLE) { player.playWhenReady = false; player.prepare() }
+        player.seekTo(moment)
     }
 
     fun toggleMute() {
@@ -1056,7 +1068,7 @@ private fun VideoControls(video: ViewerVideo) {
             value = fraction,
             onValueChange = { dragging = it },
             onValueChangeFinished = {
-                dragging?.let { video.player.seekTo((it * duration).toLong()); position = (it * duration).toLong() }
+                dragging?.let { video.seekTo((it * duration).toLong()); position = (it * duration).toLong() }
                 dragging = null
             },
             colors = SliderDefaults.colors(thumbColor = ViewerWhite, activeTrackColor = ViewerAccent, inactiveTrackColor = ViewerMuted.copy(alpha = .35f)),

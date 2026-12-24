@@ -33,6 +33,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import com.luma.gallery.data.NavigationSize
 import com.luma.gallery.data.NavigationItem
+import androidx.compose.ui.test.swipe
 import java.io.File
 import org.junit.After
 import org.junit.Before
@@ -803,6 +804,29 @@ class GalleryUiTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Photos") and hasText("2") and hasAnyAncestor(hasTestTag("statistics-overview"))).fetchSemanticsNodes().isNotEmpty() ||
             compose.onAllNodesWithTag("stat-aperture-APERTURE-2.8").fetchSemanticsNodes().isNotEmpty() }
 
+        // The graph opens the newest month (or year, around New Year's Day) the same way, and is found again as it was.
+        fun graph() = compose.onNodeWithTag("statistics-screen").performScrollToNode(hasTestTag("year-graph"))
+            .let { compose.onNodeWithTag("year-graph").fetchSemanticsNode().config[SemanticsProperties.StateDescription] }
+        // A finger sliding along the graph picks and does not pull the side menu open.
+        val before = graph()
+        compose.onNodeWithTag("year-graph").performTouchInput { swipe(centerLeft + Offset(width * .1f, 0f), centerRight - Offset(width * .1f, 0f), 400) }
+        compose.waitForIdle()
+        val picked = graph()
+        assertTrue("$before, then $picked", picked != before)
+        compose.onAllNodesWithTag("navigation-drawer").fetchSemanticsNodes().forEach { assertTrue(it.positionInRoot.x + it.size.width <= 0f) }
+        compose.onNodeWithTag("year-graph-filter").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("statistics-screen").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-alpine.jpg").fetchSemanticsNodes().isNotEmpty() }
+        // From the first day to the last: two conditions.
+        compose.onNodeWithTag("library-filter-button").assert(hasText("2"))
+        capture("graph-filter")
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("statistics-screen").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(picked, graph())
+        capture("graph")
+
+        // From below: reached from above, the line would stop under the bar at the bottom.
+        compose.onNodeWithTag("statistics-screen").performScrollToNode(hasTestTag("stat-aperture-APERTURE-2.8"))
         compose.onNodeWithTag("statistics-screen").performScrollToNode(hasTestTag("stat-rating-rating-5"))
         compose.onNodeWithTag("stat-rating-rating-5").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("1 PHOTO").fetchSemanticsNodes().isNotEmpty() }

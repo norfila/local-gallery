@@ -69,9 +69,9 @@ internal data class VideoMetadata(
     )
 }
 
-/** Android's MP4 extractor exposes decimal ISO 6709 coordinates such as +48.1370+011.5750/. */
+/** Android's MP4 extractor exposes decimal ISO 6709 coordinates such as +48.1370+011.5750/. Some apps, and media3 for a cut video, leave out leading zeros. */
 internal fun parseVideoLocation(value: String?): Pair<Double, Double>? {
-    val match = Regex("^([+-]\\d{2}(?:\\.\\d+)?)([+-]\\d{3}(?:\\.\\d+)?)(?:[+-]\\d+(?:\\.\\d+)?)?/?$")
+    val match = Regex("^([+-]\\d{1,2}(?:\\.\\d+)?)([+-]\\d{1,3}(?:\\.\\d+)?)(?:[+-]\\d+(?:\\.\\d+)?)?/?$")
         .matchEntire(value.orEmpty().trim()) ?: return null
     val latitude = match.groupValues[1].toDoubleOrNull() ?: return null
     val longitude = match.groupValues[2].toDoubleOrNull() ?: return null

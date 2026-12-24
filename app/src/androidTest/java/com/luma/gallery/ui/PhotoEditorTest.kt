@@ -35,6 +35,9 @@ import com.luma.gallery.data.Photo
 import com.luma.gallery.data.ThemeMode
 import com.luma.gallery.image.centeredCrop
 import com.luma.gallery.image.EditGeometry
+import com.luma.gallery.image.HIDE_BLOCKS
+import com.luma.gallery.image.HiddenPart
+import com.luma.gallery.image.HideKind
 import com.luma.gallery.image.InkPoint
 import com.luma.gallery.image.InkStroke
 import com.luma.gallery.image.PhotoAdjust
@@ -105,7 +108,7 @@ class PhotoEditorTest {
             val photo = photo(original)
             val bitmap = loadEditingBitmap(context, Uri.parse(photo.uri))
             saved = saveEditedCopy(context, photo, bitmap, PhotoEdits(crop = centeredCrop(1f, 300f, 200f),
-                strokes = listOf(InkStroke(listOf(InkPoint(.5f, .5f)), Color.RED, .2f))))
+                strokes = listOf(InkStroke(listOf(InkPoint(.5f, .5f)), Color.RED, .2f)))).uri
             assertNotEquals(Uri.parse(photo.uri), saved)
             context.contentResolver.query(saved!!, arrayOf(MediaStore.Images.Media.IS_PENDING, MediaStore.Images.Media.RELATIVE_PATH,
                 MediaStore.Images.Media.MIME_TYPE), null, null, null)!!.use { cursor ->
@@ -413,6 +416,138 @@ class PhotoEditorTest {
         compose.onNodeWithTag("editor-save").assertIsNotEnabled()
     }
 
+    @Test fun partsAreHiddenByAreaOrBrushAsStepsWithAReset() = editing(300, 200) {
+        compose.onNodeWithTag("editor-tool-hide").performClick()
+        compose.onNodeWithTag("editor-hint").assertTextEquals("Drag across the photo to hide parts")
+        captureEditor("hide-empty")
+        // A tap is no area.
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-canvas").performTouchInput { swipe(center - Offset(150f, 100f), center + Offset(150f, 100f), durationMillis = 300) }
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped, hidden parts: 1")
+        compose.onNodeWithTag("editor-hint").assertDoesNotExist()
+        compose.onNodeWithTag("editor-hide-PIXELATE").performClick().assertIsSelected()
+        compose.onNodeWithTag("editor-hide-brush").performClick().assertIsSelected()
+        compose.onNodeWithTag("editor-size-slider").assertIsEnabled()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { swipe(center - Offset(300f, 150f), center + Offset(300f, -150f), durationMillis = 300) }
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped, hidden parts: 2")
+        captureEditor("hide")
+        // Drawing knows nothing of it: neither its reset nor its eraser takes a hidden part away.
+        compose.onNodeWithTag("editor-tool-draw").performClick()
+        compose.onNodeWithTag("editor-reset").assertDoesNotExist()
+        compose.onNodeWithTag("editor-ink-ERASER").performClick()
+        compose.onNodeWithTag("editor-canvas").performTouchInput { click(center) }
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped, hidden parts: 2")
+        compose.onNodeWithTag("editor-tool-hide").performClick()
+        compose.onNodeWithTag("editor-reset").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped")
+        compose.onNodeWithTag("editor-undo").performClick()
+        compose.onNodeWithTag("editor-undo").performClick()
+        assertState("Drawings: 0, texts: 0, 0 degrees, not cropped, hidden parts: 1")
+    }
+
+    /** Stripes two pixels wide: the finest detail there is, and grey once it is gone. */
+    private fun striped(width: Int, height: Int) = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        eraseColor(Color.WHITE)
+        val black = android.graphics.Paint().apply { color = Color.BLACK }
+        Canvas(this).run { for (x in 0 until width step 4) drawRect(x.toFloat(), 0f, x + 2f, height.toFloat(), black) }
+    }
+
+    /** The difference between the lightest and the darkest pixel in a part of the picture. */
+    private fun Bitmap.contrast(left: Int, top: Int, right: Int, bottom: Int): Int {
+        var low = 255
+        var high = 0
+        for (y in top until bottom step 3) for (x in left until right) Color.green(getPixel(x, y)).let { low = minOf(low, it); high = maxOf(high, it) }
+        return high - low
+    }
+
+    @Test fun nothingOfAHiddenPartIsLeftHoweverThePhotoIsTurned() {
+        val source = striped(600, 400)
+        // The upper left quarter.
+        val area = listOf(InkPoint(0f, 0f), InkPoint(.5f, .5f))
+        for (kind in HideKind.entries) {
+            val hidden = listOf(HiddenPart(kind, area))
+            val plain = renderPhotoEdits(source, PhotoEdits(hidden = hidden))
+            assertTrue("$kind: ${plain.contrast(4, 4, 296, 196)}", plain.contrast(4, 4, 296, 196) < 12)
+            assertTrue("The rest stays sharp", plain.contrast(310, 4, 590, 196) > 200)
+            assertTrue("The rest stays sharp", plain.contrast(4, 210, 296, 390) > 200)
+            // Turned clockwise the quarter is on the right, mirrored on the left again; the crop cuts the photo's lower half off.
+            val turned = renderPhotoEdits(source, PhotoEdits(hidden = hidden).turned().flipped().copy(crop = com.luma.gallery.image.CropRect(0f, 0f, 1f, .5f)))
+            assertEquals(400 to 300, turned.width to turned.height)
+            val sides = listOf(turned.sideContrast(4, 196), turned.sideContrast(204, 396))
+            assertTrue("$kind: $sides", sides[0] < 12 && sides[1] > 200)
+            val brushed = renderPhotoEdits(source, PhotoEdits(hidden = listOf(HiddenPart(kind, listOf(InkPoint(.2f, .5f), InkPoint(.8f, .5f)), .2f))))
+            assertTrue("$kind: ${brushed.contrast(130, 165, 470, 235)}", brushed.contrast(130, 165, 470, 235) < 12)
+            assertTrue(brushed.contrast(130, 250, 470, 390) > 200)
+        }
+        val look = renderPhotoEdits(source, PhotoEdits(adjust = PhotoAdjust(brightness = 40), hidden = listOf(HiddenPart(HideKind.BLUR, area))))
+        assertTrue("Blurred parts take the photo's colours", Color.green(look.getPixel(100, 100)) > 145)
+        source.recycle()
+    }
+
+    /** Along the height: turned, the stripes lie. */
+    private fun Bitmap.sideContrast(left: Int, right: Int): Int {
+        var low = 255
+        var high = 0
+        for (x in left until right step 7) for (y in 4 until height - 4) Color.green(getPixel(x, y)).let { low = minOf(low, it); high = maxOf(high, it) }
+        return high - low
+    }
+
+    @Test fun whatWasSeeThroughShowsNothingUnderAHiddenPart() {
+        val source = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
+        val faint = android.graphics.Paint().apply { color = Color.argb(120, 0, 0, 0) }
+        Canvas(source).run { for (x in 0 until 480 step 4) drawRect(x.toFloat(), 0f, x + 2f, 480f, faint) }
+        for (kind in HideKind.entries) {
+            val image = renderPhotoEdits(source, PhotoEdits(hidden = listOf(HiddenPart(kind, listOf(InkPoint(0f, 0f), InkPoint(1f, 1f))))))
+            assertTrue("$kind: ${image.contrast(4, 4, 476, 476)}", image.contrast(4, 4, 476, 476) < 8)
+        }
+    }
+
+    @Test fun aLargePhotoIsSavedWithItsPartsHiddenAsTheWindowShowedThem() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 29)
+        val file = File.createTempFile("gallery-editor-", ".jpg", context.cacheDir)
+        var saved: Uri? = null
+        try {
+            val large = Bitmap.createBitmap(6000, 4000, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                val paint = android.graphics.Paint()
+                // Patches of about a block's size that do not fit its grid, with fine stripes on them.
+                Canvas(this).run {
+                    for (x in 0 until 40) for (y in 0 until 27) { paint.color = Color.rgb((x * 53) % 256, (y * 97) % 256, (x * y * 31) % 256); drawRect(x * 150f, y * 150f, x * 150f + 150f, y * 150f + 150f, paint) }
+                    paint.color = Color.BLACK
+                    for (x in 0 until 6000 step 24) drawRect(x.toFloat(), 0f, x + 12f, 4000f, paint)
+                }
+            }
+            file.outputStream().use { large.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            large.recycle()
+            val working = loadEditingBitmap(context, Uri.fromFile(file))
+            assertEquals(4096, working.width)
+            val edits = PhotoEdits(hidden = listOf(HiddenPart(HideKind.PIXELATE, listOf(InkPoint(0f, 0f), InkPoint(.5f, .5f))),
+                HiddenPart(HideKind.BLUR, listOf(InkPoint(.5f, 0f), InkPoint(1f, .5f))), HiddenPart(HideKind.COVER, listOf(InkPoint(0f, .5f), InkPoint(.5f, 1f)))))
+            val copy = saveEditedCopy(context, photo(file), working, edits)
+            saved = copy.uri
+            assertTrue(copy.fullSize)
+            val whole = loadEditingBitmap(context, copy.uri, Int.MAX_VALUE)
+            assertEquals(6000 to 4000, whole.width to whole.height)
+            val shown = renderPhotoEdits(working, edits)
+            val block = 4000 / HIDE_BLOCKS
+            for (x in 0 until 36) for (y in 0 until 12) {
+                val at = (x * block + block / 2) to (y * block + block / 2)
+                val a = whole.getPixel(at.first, at.second)
+                val b = shown.getPixel(at.first * 4096 / 6000, at.second * working.height / 4000)
+                listOf(Color::red, Color::green, Color::blue).forEach { assertEquals("$at", it(b).toFloat(), it(a).toFloat(), 10f) }
+            }
+            assertTrue("One block is one colour", whole.contrast(block + 12, block + 12, 2 * block - 12, 2 * block - 12) < 10)
+            assertTrue("Covered", whole.contrast(20, 2020, 2980, 3980) < 6)
+            assertTrue("The rest stays sharp", whole.contrast(3100, 2100, 5900, 3900) > 150)
+            context.contentResolver.openInputStream(copy.uri)!!.use { assertFalse("No small picture of the original in the file", ExifInterface(it).hasThumbnail()) }
+            whole.recycle(); shown.recycle(); working.recycle()
+        } finally {
+            saved?.let { context.contentResolver.delete(it, null, null) }
+            file.delete()
+        }
+    }
+
     /** Presses Save and answers the question, which only comes where the phone has a bin. */
     private fun saveAsCopy() {
         compose.onNodeWithTag("editor-save").assertIsEnabled().performClick()
@@ -420,7 +555,7 @@ class PhotoEditorTest {
         waitFor("editor-save-as-copy")
         // This photo is a plain file, not one of the library.
         compose.onNodeWithTag("editor-replace").assertIsNotEnabled()
-        compose.onNodeWithText("Only possible for photos in your library.", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Only possible for photos and videos in your library.", useUnmergedTree = true).assertExists()
         captureEditor("save-choice")
         compose.onNodeWithTag("editor-save-as-copy").performClick()
     }
@@ -440,12 +575,12 @@ class PhotoEditorTest {
             put(MediaStore.Images.Media.DISPLAY_NAME, "replace-me.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, folder)
         })!!
-        val saved = AtomicReference<Pair<Uri, Boolean>?>(null)
+        val saved = AtomicReference<Pair<Uri, PhotoSaved>?>(null)
         try {
             resolver.openOutputStream(uri)!!.use { it.write(file.readBytes()) }
             val before = resolver.openInputStream(uri)!!.use { it.readBytes() }
             val photo = Photo(1L, uri.toString(), "replace-me.jpg", "Test", "external_primary:$folder", 1_700_000_000_000)
-            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo, {}, { result, replaced -> saved.set(result to replaced) }) } }
+            compose.setContent { GalleryTheme(ThemeMode.SYSTEM) { PhotoEditor(photo, {}, { result, how -> saved.set(result to how) }) } }
             waitFor("editor-canvas")
             compose.onNodeWithTag("editor-rotate").performClick()
             compose.onNodeWithTag("editor-save").performClick()
@@ -459,7 +594,7 @@ class PhotoEditorTest {
             waitFor("editor-replace")
             compose.onNodeWithTag("editor-replace").assertIsEnabled().performClick()
             compose.waitUntil(20_000) { saved.get() != null }
-            assertEquals(uri to true, saved.get())
+            assertEquals(uri to PhotoSaved.REPLACED, saved.get())
             val decoded = resolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }!!
             assertEquals(200 to 300, decoded.width to decoded.height)
             decoded.recycle()

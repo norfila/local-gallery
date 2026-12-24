@@ -42,7 +42,7 @@ class PhotoEditsTest {
     @Test fun undoAndRedoWalkTheStepsAndANewStepEndsTheWayForward() {
         val one = PhotoEdits(quarterTurns = 1)
         val two = PhotoEdits(quarterTurns = 2)
-        val history = EditHistory().change(one).change(one).change(two)
+        val history = EditHistory(PhotoEdits()).change(one).change(one).change(two)
         assertEquals(one, history.undo().now)
         assertEquals(PhotoEdits(), history.undo().undo().now)
         assertFalse(history.undo().undo().canUndo)
@@ -53,7 +53,7 @@ class PhotoEditsTest {
     }
 
     @Test fun theHistoryKeepsTheLastFortySteps() {
-        var history = EditHistory()
+        var history = EditHistory(PhotoEdits())
         repeat(60) { history = history.change(PhotoEdits(lookStrength = it)) }
         var steps = 0
         while (history.canUndo) { history = history.undo(); steps++ }

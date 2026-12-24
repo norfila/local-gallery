@@ -75,7 +75,15 @@
         <item quantity="other">%d items deleted</item>
     </plurals>
     <string name="bin_title">Bin</string>
-    <string name="bin_explanation">Items in the bin are deleted permanently after 30 days. This is Android\'s bin, so it is shared with other gallery apps.</string>
+    <string name="bin_explanation">Deleted photos and videos stay here for 30 days. Other gallery apps on this phone show the same bin.</string>
+    <string name="bin_info">About the bin</string>
+    <string name="bin_last_deleted">Recently deleted</string>
+    <plurals name="bin_deleted_on">
+        <item quantity="one">Will be deleted forever on %1$s</item>
+        <item quantity="other">Will be deleted forever on %1$s</item>
+    </plurals>
+    <string name="bin_first_deleted_on">The first will be deleted on %1$s</string>
+    <string name="bin_deleted_soon">Will soon be deleted forever</string>
     <string name="bin_empty_action">Empty bin</string>
     <string name="bin_restore">Restore</string>
     <string name="bin_delete_forever">Delete forever</string>
@@ -86,10 +94,6 @@
     <plurals name="bin_empty_confirm_message">
         <item quantity="one">%d item will be deleted forever.</item>
         <item quantity="other">%d items will be deleted forever.</item>
-    </plurals>
-    <plurals name="bin_days_left">
-        <item quantity="one">%d day</item>
-        <item quantity="other">%d days</item>
     </plurals>
     <string name="selection_cancel">Cancel selection</string>
     <plurals name="selected_count">
@@ -268,9 +272,17 @@
     <string name="stats_duration_minutes">%1$d min</string>
     <string name="stats_duration_seconds">%1$d s</string>
     <string name="stats_section_years">By year</string>
-    <string name="stats_year_all">All of %1$s</string>
-    <string name="stats_show_months">Show months</string>
-    <string name="stats_hide_months">Hide months</string>
+    <string name="stats_graph">Photos over time</string>
+    <string name="stats_graph_nothing">Nothing picked</string>
+    <string name="stats_tap_year">Tap a year</string>
+    <string name="stats_graph_years">Years</string>
+    <string name="stats_graph_months">Months</string>
+    <string name="stats_year_before">Year before</string>
+    <string name="stats_year_after">Year after</string>
+    <plurals name="stats_items">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
     <string name="stats_undated">No date</string>
     <string name="stats_section_places">Places</string>
     <string name="stats_location_permission">Allow access to photo locations to count photos with GPS and the countries they were taken in. Coordinates stay on your device.</string>
@@ -347,6 +359,8 @@
     <string name="welcome_action">Open my library</string>
     <string name="welcome_footer">ON YOUR DEVICE. IN YOUR HANDS.</string>
     <string name="editor_copy_saved">Edited copy saved</string>
+    <string name="editor_copy_saved_smaller">Copy saved with fewer pixels. The photo is too large for the full size.</string>
+    <string name="copy_saved_elsewhere">Folder: %1$s</string>
     <string name="move_done">Moved to folder</string>
     <plurals name="move_done_count">
         <item quantity="one">%d item moved to folder</item>
@@ -681,7 +695,7 @@
     <!-- Photo editor -->
     <string name="editor_close">Close editor</string>
     <string name="editor_discard_title">Discard your edits?</string>
-    <string name="editor_discard_message">The changes you made to this photo will be lost. The original stays unchanged.</string>
+    <string name="editor_discard_message">Your changes will be lost. The original stays unchanged.</string>
     <string name="editor_discard">Discard</string>
     <string name="editor_keep">Keep editing</string>
     <string name="editor_saving">Saving…</string>
@@ -693,20 +707,46 @@
     <string name="editor_replace">Replace the original</string>
     <string name="editor_replace_hint">The old photo goes to the bin and can be restored.</string>
     <string name="editor_replaced">Photo replaced. The old one is in the bin.</string>
-    <string name="replace_not_library">Only possible for photos in your library.</string>
-    <string name="replace_not_hidden">Not possible for hidden photos.</string>
-    <string name="replace_not_format">Not possible with this image format.</string>
+    <string name="replace_not_library">Only possible for photos and videos in your library.</string>
+    <string name="replace_not_hidden">Not possible for hidden photos and videos.</string>
+    <string name="replace_not_format">Not possible with this file format.</string>
     <string name="replace_not_motion">This photo contains a short video, which would be lost.</string>
     <string name="replace_not_memory">This photo is too large for the free memory. Close other apps and try again.</string>
-    <string name="replace_needs_locations">Allow Gallery to read photo locations first. Otherwise the photo would lose its location.</string>
-    <string name="replace_denied">Android did not allow Gallery to change this photo. It is unchanged.</string>
-    <string name="replace_failed">The photo could not be replaced. It is unchanged.</string>
-    <string name="replace_failed_in_bin">The photo could not be replaced and may be damaged. The original is in the bin: restore it there.</string>
+    <string name="replace_needs_locations">Allow Gallery to read photo locations first. Otherwise the location would be lost.</string>
+    <string name="replace_denied">Android did not allow Gallery to change the original. It is unchanged.</string>
+    <string name="replace_failed">Replacing did not work. The original is unchanged.</string>
+    <string name="replace_failed_in_bin">Replacing did not work, and the file may be damaged. The original is in the bin: restore it there.</string>
+    <string name="replace_not_tracks">This video has several picture or sound tracks. Only one of each would be kept.</string>
+    <string name="replace_not_quality">This phone cannot keep the video’s size or HDR when cutting it here. The original is unchanged. You can save a copy.</string>
+    <string name="cut_title">Save video</string>
+    <string name="cut_replace_hint">The old video goes to the bin and can be restored.</string>
+    <string name="cut_replaced">Video replaced. The old one is in the bin.</string>
+    <string name="cut_copy_saved">Cut copy saved</string>
+    <string name="cut_copy_saved_lower">Cut copy saved. This phone could not keep the video’s size or HDR.</string>
+    <string name="cut_hint">Drag the ends to cut</string>
+    <string name="cut_start">Start</string>
+    <string name="cut_end">End</string>
+    <string name="cut_length">Length</string>
+    <string name="cut_start_earlier">Start earlier</string>
+    <string name="cut_start_later">Start later</string>
+    <string name="cut_end_earlier">End earlier</string>
+    <string name="cut_end_later">End later</string>
+    <string name="cut_error_open">This video could not be opened for cutting.</string>
+    <string name="cut_error_save">The video could not be saved. The original is unchanged.</string>
+    <string name="cut_error_space">There is not enough free storage to save this video.</string>
     <string name="editor_crop">Crop</string>
     <string name="editor_adjust">Adjust</string>
     <string name="editor_filters">Filters</string>
     <string name="editor_draw">Draw</string>
     <string name="editor_tool_text">Text</string>
+    <string name="editor_hide">Hide</string>
+    <string name="editor_hide_hint">Drag across the photo to hide parts</string>
+    <string name="editor_hidden_parts">hidden parts: %1$d</string>
+    <string name="hide_cover">Cover</string>
+    <string name="hide_blur">Blur</string>
+    <string name="hide_pixelate">Pixelate</string>
+    <string name="hide_area">Area</string>
+    <string name="hide_brush">Brush</string>
     <string name="editor_canvas">Photo being edited</string>
     <string name="editor_canvas_state">Drawings: %1$d, texts: %2$d, %3$d degrees, %4$s</string>
     <string name="editor_mirrored">mirrored</string>
@@ -765,14 +805,13 @@
     <string name="crop_tall">9:16</string>
     <string name="editor_crop_none">not cropped</string>
     <string name="editor_crop_size">cropped to %1$d × %2$d px</string>
-    <string name="edit_error_video">Video editing is not available.</string>
     <string name="edit_error_open">This photo could not be opened for editing.</string>
     <string name="edit_error_open_file">Could not open this photo.</string>
     <string name="edit_error_format">This photo format cannot be edited.</string>
     <string name="edit_error_memory_open">There is not enough free memory to edit this photo. Close other photos and try again.</string>
     <string name="edit_error_memory_save">There is not enough free memory to save this copy. Try again after closing other apps.</string>
     <string name="edit_error_save">The copy could not be saved. Please try again.</string>
-    <string name="edit_error_overwrite">Choose a new file. The original photo cannot be overwritten.</string>
+    <string name="edit_error_overwrite">Choose a new file. The original cannot be overwritten.</string>
     <string name="edit_error_create">Could not create the edited copy.</string>
     <string name="edit_error_location">Choose a location for the edited copy.</string>
     <string name="edit_error_encode">Could not encode the edited copy.</string>

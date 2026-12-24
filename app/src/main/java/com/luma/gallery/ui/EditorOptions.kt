@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -90,6 +91,7 @@ import com.luma.gallery.image.Adjustment
 import com.luma.gallery.image.CropRatio
 import com.luma.gallery.image.CropRect
 import com.luma.gallery.image.EditGeometry
+import com.luma.gallery.image.HideKind
 import com.luma.gallery.image.InkKind
 import com.luma.gallery.image.PhotoAdjust
 import com.luma.gallery.image.PhotoEdits
@@ -117,6 +119,7 @@ internal fun ColumnScope.EditorOptions(state: EditorState, sideways: Boolean) {
         EditorTool.FILTERS -> FilterOptions(state, sideways)
         EditorTool.DRAW -> DrawOptions(state, sideways)
         EditorTool.TEXT -> TextOptions(state, sideways)
+        EditorTool.HIDE -> HideOptions(state, sideways)
     }
 }
 
@@ -276,6 +279,29 @@ private fun TextOptions(state: EditorState, sideways: Boolean) {
     }
     InkRow(state, sideways, state.textColor, state.textSize, TextSizes, Icons.Outlined.FormatSize, dot = false, enabled = !state.busy,
         onColor = { state.styleText(color = it) }, onSize = state::sizeText, onSized = state::settle)
+}
+
+@Composable
+private fun HideOptions(state: EditorState, sideways: Boolean) {
+    val enabled = !state.busy
+    SegmentedChoice(HideKind.entries.map { Segment(it, stringResource(it.labelRes), null, "editor-hide-${it.name}") }, state.hideKind, { state.hideKind = it },
+        Modifier.padding(horizontal = 12.dp), enabled, shrink = true)
+    val shapes = @Composable {
+        FilterChip(selected = !state.hideBrush, onClick = { state.hideBrush = false }, label = { Text(stringResource(R.string.hide_area)) }, enabled = enabled, modifier = Modifier.testTag("editor-hide-area"))
+        FilterChip(selected = state.hideBrush, onClick = { state.hideBrush = true }, label = { Text(stringResource(R.string.hide_brush)) }, enabled = enabled, modifier = Modifier.testTag("editor-hide-brush"))
+    }
+    val size = @Composable { modifier: Modifier ->
+        EditorSlider(state.hideSize, 12f..60f, stringResource(R.string.editor_size), enabled, { state.hideSize = it }, {}, modifier.padding(horizontal = 8.dp).testTag("editor-size-slider"))
+    }
+    val reset = @Composable { ResetButton(state, state.edits.copy(hidden = emptyList())) }
+    if (sideways) {
+        OptionRow(sideways = true, end = reset) { shapes() }
+        if (state.hideBrush) size(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        shapes()
+        if (state.hideBrush) size(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+        reset()
+    }
 }
 
 /** The colours; a tap on the [sign] in front of them shows the size instead, as a [dot] as thick as the line or as a number. */

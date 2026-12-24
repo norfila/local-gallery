@@ -5,6 +5,7 @@ package com.luma.gallery.ui
 import android.content.ComponentCallbacks2
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
@@ -81,6 +82,7 @@ import androidx.core.view.WindowCompat
 import com.luma.gallery.GalleryViewModel
 import com.luma.gallery.R
 import com.luma.gallery.data.*
+import com.luma.gallery.image.folderElsewhere
 import com.luma.gallery.widget.AlbumWidgetProvider
 import java.util.Locale
 import kotlin.math.abs
@@ -149,6 +151,7 @@ fun GalleryApp(
     var statsReturnQuery by rememberSaveable(stateSaver = PhotoQuerySaver) { mutableStateOf(PhotoQuery()) }
     var countryFocus by remember { mutableStateOf<String?>(null) }
     val statsListState = rememberLazyListState()
+    val statsGraph = rememberYearGraphState()
     var hiddenPageOpen by rememberSaveable { mutableStateOf(false) }
     val hiddenView = hiddenPageOpen && tab == Destination.LIBRARY
     var favoritesPageOpen by rememberSaveable { mutableStateOf(false) }
@@ -668,7 +671,7 @@ fun GalleryApp(
                         )
                     } else if (statsView) StatisticsScreen(filtered, hasLocationAccess, onRequestLocation,
                         onFilter = { openFromStatistics(criteria = it) }, onCountry = { openFromStatistics(country = it) },
-                        modifier = Modifier.weight(1f), bottomContentPadding = barClearance + 18.dp + systemBottom, listState = statsListState,
+                        modifier = Modifier.weight(1f), bottomContentPadding = barClearance + 18.dp + systemBottom, listState = statsListState, graph = statsGraph,
                         sections = model.statisticsSections, onSectionShown = model::showStatisticsSection)
                     else PhotoGrid(filtered, selected,
                         onClick = { photo -> if (selected.isNotEmpty()) selected = selected.toggle(photo.uri) else showPhoto(photo) },
@@ -856,22 +859,33 @@ fun GalleryApp(
                 LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)) }
     }
     editingPhoto?.let { original ->
-        PhotoEditor(original, onDismiss = { editingPhoto = null }, onSaved = { savedUri, replaced ->
+        val onSaved = { savedUri: Uri, result: PhotoSaved ->
+            val replaced = result == PhotoSaved.REPLACED
             editingPhoto = null
             model.refresh()
             scope.launch(Dispatchers.Main.immediate) {
                 // A replaced photo keeps its place among the others in the viewer; the library brings its new picture.
+                var elsewhere: String? = null
                 if (!replaced || editedPhoto?.uri == savedUri.toString()) {
-                    val saved = ExternalPhotoReader(context).read(ExternalPhotoRequest(savedUri, "image/jpeg"))
+                    val saved = ExternalPhotoReader(context).read(ExternalPhotoRequest(savedUri, if (original.isVideo) "video/mp4" else "image/jpeg"))
                     if (saved != null) editedPhoto = saved
+                    if (saved != null && !replaced) elsewhere = folderElsewhere(context, original, saved)
                     if (saved != null && !replaced) {
-                        viewerUris = listOf(saved.uri)
+                        // Next to its original, where the library has it too: the others stay a swipe away.
+                        viewerUris = viewerUris.withCopy(original.uri, saved.uri)
                         viewerUri = saved.uri
                     }
                 }
-                snackbar.showNote(resources.getString(if (replaced) R.string.editor_replaced else R.string.editor_copy_saved), icon = NoteIcons.Done)
+                snackbar.showNote(resources.getString(when (result) {
+                    PhotoSaved.REPLACED -> if (original.isVideo) R.string.cut_replaced else R.string.editor_replaced
+                    PhotoSaved.SMALLER_COPY -> if (original.isVideo) R.string.cut_copy_saved_lower else R.string.editor_copy_saved_smaller
+                    PhotoSaved.COPY -> if (original.isVideo) R.string.cut_copy_saved else R.string.editor_copy_saved
+                }) + elsewhere?.let { "\n" + resources.getString(R.string.copy_saved_elsewhere, it) }.orEmpty(), icon = NoteIcons.Done)
             }
-        })
+            Unit
+        }
+        if (original.isVideo) VideoCutter(original, onDismiss = { editingPhoto = null }, onSaved)
+        else PhotoEditor(original, onDismiss = { editingPhoto = null }, onSaved)
     }
     // One tap on a folder moves the files, so the note that follows offers to put them back.
     val undoMove = rememberMoveUndo { _, failed, putBack ->
@@ -1226,3 +1240,6 @@ private fun AlbumCoverDialog(album: Album, photos: List<Photo>, columns: Int, la
     }
 }
 
+/** The viewer's photos with [copy] right after its [original]; at the end if that one is listed under another address. */
+internal fun List<String>.withCopy(original: String, copy: String): List<String> =
+    toMutableList().apply { remove(copy); add(indexOf(original).let { if (it < 0) size else it + 1 }, copy) }

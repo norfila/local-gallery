@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,7 +35,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +86,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -97,6 +99,7 @@ import com.luma.gallery.data.PhotoReplaceService
 import com.luma.gallery.data.UserMessageException
 import com.luma.gallery.image.EditException
 import com.luma.gallery.image.PhotoEdits
+import com.luma.gallery.image.coarsePhoto
 import com.luma.gallery.image.editedCopyName
 import com.luma.gallery.image.fitsInFullSize
 import com.luma.gallery.image.loadEditingBitmap
@@ -110,12 +113,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** What became of the edited photo or the cut video. SMALLER_COPY: with less than the original, because of this phone. */
+enum class PhotoSaved { COPY, SMALLER_COPY, REPLACED }
+
 /** What saving can do with the open photo: [hindrance] says why it cannot be replaced, null when it can. */
-private class SaveChoice(@StringRes val hindrance: Int?, val fullSize: Boolean)
+internal class SaveChoice(@StringRes val hindrance: Int?, val fullSize: Boolean)
 
 /** Edits an oriented working image. Saving makes a new JPEG or replaces the photo; [onSaved] tells which. */
 @Composable
-fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (uri: Uri, replaced: Boolean) -> Unit) {
+fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (Uri, PhotoSaved) -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -126,33 +132,32 @@ fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (uri: Uri, replace
 
     LaunchedEffect(photo.uri) {
         try {
-            if (photo.isVideo) loadError = resources.getString(R.string.edit_error_video)
-            else {
-                val bitmap = loadEditingBitmap(context, Uri.parse(photo.uri))
-                state.bitmap = bitmap
-                state.thumbnail = withContext(Dispatchers.Default) { bitmap.thumbnail() }
-            }
+            val bitmap = loadEditingBitmap(context, Uri.parse(photo.uri))
+            state.bitmap = bitmap
+            state.coarse = withContext(Dispatchers.Default) { coarsePhoto(bitmap) }
+            state.thumbnail = withContext(Dispatchers.Default) { bitmap.thumbnail() }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { loadError = resources.getString((failure as? EditException)?.messageRes ?: R.string.edit_error_open) }
     }
 
-    fun saving(block: suspend () -> Unit) {
+    fun saving(@StringRes failed: Int, block: suspend () -> Unit) {
         state.busy = true
         state.error = null
         scope.launch(Dispatchers.Main.immediate) {
             try { block() } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
+                if (failure !is UserMessageException) Log.w("PhotoEditor", "Saving failed", failure)
                 state.busy = false
-                state.error = resources.getString((failure as? EditException)?.messageRes ?: (failure as? UserMessageException)?.messageRes ?: R.string.edit_error_save)
+                state.error = resources.getString((failure as? EditException)?.messageRes ?: (failure as? UserMessageException)?.messageRes ?: failed)
             }
         }
     }
     fun saveCopy(document: Uri?, snapshot: PhotoEdits) {
         val source = state.bitmap ?: return
-        saving {
-            val uri = saveEditedCopy(context, photo, source, snapshot, document)
+        saving(R.string.edit_error_save) {
+            val copy = saveEditedCopy(context, photo, source, snapshot, document)
             state.busy = false
-            currentOnSaved(uri, false)
+            currentOnSaved(copy.uri, if (copy.fullSize) PhotoSaved.COPY else PhotoSaved.SMALLER_COPY)
         }
     }
     val createCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/jpeg")) { uri ->
@@ -173,13 +178,13 @@ fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (uri: Uri, replace
     @RequiresApi(Build.VERSION_CODES.R)
     fun replace(snapshot: PhotoEdits) {
         val source = state.bitmap ?: return
-        saving {
+        saving(R.string.replace_failed) {
             val uri = withEditedFile(context) { file ->
                 writeEditedPhoto(context, photo, source, snapshot, file, exact = true)
                 replacing.replace(photo, file)
             }
             state.busy = false
-            currentOnSaved(uri, true)
+            currentOnSaved(uri, PhotoSaved.REPLACED)
         }
     }
     val askAndroid = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { answer ->
@@ -191,7 +196,7 @@ fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (uri: Uri, replace
     @RequiresApi(Build.VERSION_CODES.R)
     fun replace() {
         val snapshot = state.edits
-        saving {
+        saving(R.string.replace_failed) {
             val question = replacing.permission(photo)
             if (question == null) replace(snapshot) else {
                 pendingEdits = snapshot
@@ -269,12 +274,17 @@ fun PhotoEditor(photo: Photo, onDismiss: () -> Unit, onSaved: (uri: Uri, replace
         }
         SaveSheet(choice, onDismiss = { choice = null }, onCopy = { choice = null; saveCopy() },
             onReplace = { choice = null; if (Build.VERSION.SDK_INT >= 30) replace() })
-        if (confirmDiscard) GalleryAlertDialog(onDismissRequest = { confirmDiscard = false }, modifier = Modifier.testTag("editor-discard-dialog"),
-            title = { Text(stringResource(R.string.editor_discard_title)) },
-            text = { Text(stringResource(R.string.editor_discard_message)) },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDismiss() }, modifier = Modifier.testTag("editor-discard")) { Text(stringResource(R.string.editor_discard)) } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }, modifier = Modifier.testTag("editor-keep")) { Text(stringResource(R.string.editor_keep)) } })
+        if (confirmDiscard) DiscardEditsDialog(onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; onDismiss() })
     }
+}
+
+@Composable
+internal fun DiscardEditsDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
+    GalleryAlertDialog(onDismissRequest = onKeep, modifier = Modifier.testTag("editor-discard-dialog"),
+        title = { Text(stringResource(R.string.editor_discard_title)) },
+        text = { Text(stringResource(R.string.editor_discard_message)) },
+        confirmButton = { TextButton(onClick = onDiscard, modifier = Modifier.testTag("editor-discard")) { Text(stringResource(R.string.editor_discard)) } },
+        dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("editor-keep")) { Text(stringResource(R.string.editor_keep)) } })
 }
 
 /** ✕, undo, redo and saving. While a text is typed, ✕ drops what was typed and the button on the right keeps it. */
@@ -305,16 +315,16 @@ private fun EditorTopBar(state: EditorState, onClose: () -> Unit, onSave: () -> 
     }
 }
 
-/** Asks what to do with the edited photo. Where it cannot be replaced, the choice stays and says why. */
+/** Asks what to do with the edited photo or the cut [video]. Where it cannot be replaced, the choice stays and says why. */
 @Composable
-private fun SaveSheet(choice: SaveChoice?, onDismiss: () -> Unit, onCopy: () -> Unit, onReplace: () -> Unit) {
+internal fun SaveSheet(choice: SaveChoice?, video: Boolean = false, onDismiss: () -> Unit, onCopy: () -> Unit, onReplace: () -> Unit) {
     GallerySheet(choice, onDismiss, Modifier.testTag("editor-save-sheet")) { shown ->
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.editor_save_title), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(if (video) R.string.cut_title else R.string.editor_save_title), Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge)
             SettingsAction(stringResource(R.string.editor_save_as_copy),
                 stringResource(if (shown.fullSize) R.string.editor_save_as_copy_hint else R.string.editor_save_as_copy_smaller),
                 Icons.Outlined.FileCopy, Modifier.testTag("editor-save-as-copy"), onClick = onCopy)
-            SettingsAction(stringResource(R.string.editor_replace), stringResource(shown.hindrance ?: R.string.editor_replace_hint),
+            SettingsAction(stringResource(R.string.editor_replace), stringResource(shown.hindrance ?: if (video) R.string.cut_replace_hint else R.string.editor_replace_hint),
                 Icons.Outlined.SwapHoriz, Modifier.testTag("editor-replace"), enabled = shown.hindrance == null, onClick = onReplace)
         }
     }
@@ -339,8 +349,8 @@ private fun ToolButton(state: EditorState, tool: EditorTool, modifier: Modifier)
             Icon(icon, null, tint = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
         }
         // Large system text shrinks to the button's width instead of losing its end.
-        Text(stringResource(label), Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelMedium, letterSpacing = 0.sp, maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = .5.sp), color = if (selected) colors.onSurface else colors.onSurfaceVariant)
+        Text(stringResource(label), Modifier.padding(horizontal = 2.dp), style = MaterialTheme.typography.labelMedium, lineHeight = 1.33.em, letterSpacing = 0.sp, maxLines = 1,
+            autoSize = shrinkingText(), color = if (selected) colors.onSurface else colors.onSurfaceVariant)
     }
 }
 
@@ -350,6 +360,7 @@ private val EditorTool.face: Pair<ImageVector, Int> get() = when (this) {
     EditorTool.FILTERS -> Icons.Outlined.PhotoFilter to R.string.editor_filters
     EditorTool.DRAW -> Icons.Outlined.Draw to R.string.editor_draw
     EditorTool.TEXT -> Icons.Outlined.TextFields to R.string.editor_tool_text
+    EditorTool.HIDE -> Icons.Outlined.VisibilityOff to R.string.editor_hide
 }
 
 private fun Bitmap.thumbnail(): Bitmap {

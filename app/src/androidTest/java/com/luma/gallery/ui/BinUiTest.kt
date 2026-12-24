@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +18,7 @@ import com.luma.gallery.data.ThemeMode
 import java.io.File
 import java.util.UUID
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +63,36 @@ class BinUiTest {
         } finally {
             if (!previous.contains("allow")) shell("appops set ${context.packageName} MANAGE_MEDIA default")
         }
+    }
+
+    /** A photo deleted by mistake a moment ago is the first one, without a number on it; the rest is told on request. */
+    @Test fun theLastDeletedPhotoComesFirstAndTheDateIsShownWhenSelected() {
+        assumeTrue(MediaBin.supported)
+        val before = "bin-before-$suffix.jpg"
+        val after = "bin-after-$suffix.jpg"
+        insertBinned(before)
+        // Android notes the time in whole seconds.
+        Thread.sleep(1_100)
+        insertBinned(after)
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { androidx.compose.material3.Surface { BinScreen(3, {}, {}, {}) } } }
+        compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(before)).fetchSemanticsNodes().isNotEmpty() }
+        val first = compose.onNodeWithContentDescription(after).fetchSemanticsNode().positionInRoot
+        val second = compose.onNodeWithContentDescription(before).fetchSemanticsNode().positionInRoot
+        assertTrue("$first $second", first.y == second.y && first.x < second.x)
+        compose.onNodeWithText("Recently deleted").assertExists()
+        compose.onNodeWithText("Empty bin").assertExists()
+        compose.onNodeWithText("30 days", substring = true).assertDoesNotExist()
+        capture("bin")
+        compose.onNodeWithTag("bin-info").performClick()
+        compose.onNodeWithTag("bin-explanation").assertExists()
+        capture("bin-info")
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("bin-explanation")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithContentDescription(after).performClick()
+        val day = java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "dMMMM"))
+            .format(java.time.LocalDate.now().plusDays(30))
+        compose.onNodeWithTag("bin-deletion-date").assertTextEquals("Will be deleted forever on $day")
+        capture("bin-selected-date")
     }
 
     private fun exists(uri: Uri): Boolean {
