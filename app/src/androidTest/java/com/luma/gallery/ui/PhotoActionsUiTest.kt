@@ -81,6 +81,8 @@ class PhotoActionsUiTest {
                 base.evaluate()
             } finally {
                 media.forEach { context.contentResolver.delete(it, null, null) }
+                // Copies a failed test did not undo.
+                (photosIn(secondPath) + photosIn(destinationPath)).forEach { context.contentResolver.delete(it, null, null) }
                 media.clear()
                 preferences.setStartPage(start)
                 preferences.setPhotoColumns(columns)
@@ -114,15 +116,16 @@ class PhotoActionsUiTest {
         openMoveDialog()
         enterNewDestination()
         compose.onNodeWithTag("confirm-new-folder").performClick()
+        // The Undo note shows above the open photo too, and goes by itself.
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("action-note").fetchSemanticsNodes().isNotEmpty() }
+        capture("move-undo-viewer")
         waitForMoveDialogToClose()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("action-note").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(20_000) {
             model.photos.any { it.uri == source.toString() && it.folderKey == "external_primary:$destinationPath" }
         }
         assertEquals(destinationPath, relativePath())
         assertArrayEquals(originalBytes, originalContents())
-        // The Undo note shows above the open photo too.
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("action-note").fetchSemanticsNodes().isNotEmpty() }
-        capture("move-undo-viewer")
         compose.runOnIdle {
             val moved = model.photos.single { it.uri == source.toString() }
             assertEquals(destinationName, moved.folder)
@@ -148,7 +151,7 @@ class PhotoActionsUiTest {
         compose.onNodeWithTag("selection-remove").assertDoesNotExist()
         capture("selection-bar")
 
-        compose.onNodeWithContentDescription("Move selection to folder").performClick()
+        compose.onNodeWithContentDescription("Move or copy selection").performClick()
         compose.onNodeWithTag("move-subject").assertTextEquals("2 items")
         // Coming from two folders, both stay on offer: part of the selection is not there yet.
         compose.onNodeWithTag("move-folder-$sourcePath").assertExists()
@@ -160,11 +163,12 @@ class PhotoActionsUiTest {
         compose.onNodeWithTag("move-folder-Pictures/").assertDoesNotExist()
         compose.onNodeWithTag("move-folder-DCIM/Camera/").assertDoesNotExist()
         capture("move-selection")
+        moveFoldersFollowTheFoldersPage()
         compose.onNodeWithTag("move-folder-$secondPath").performScrollTo().performClick()
         waitForMoveDialogToClose()
-        compose.waitUntil(20_000) {
-            listOf(source, second).all { uri -> model.photos.any { it.uri == uri.toString() && it.folderKey == "external_primary:$secondPath" } }
-        }
+        // The note that follows offers to undo, for a short time: each file returns to the folder it came from.
+        compose.onNode(hasText("2 items moved to folder") and hasAnyAncestor(hasTestTag("action-note"))).assertExists()
+        capture("move-undo-note")
         assertEquals(secondPath, relativePath())
         assertEquals(secondPath, relativePath(second))
         assertArrayEquals(originalBytes, originalContents())
@@ -173,17 +177,71 @@ class PhotoActionsUiTest {
         compose.onNodeWithTag("selection-bar").assertDoesNotExist()
         compose.onNodeWithTag("floating-navigation").assertIsDisplayed()
 
-        // The note that follows offers to undo: each file returns to the folder it came from.
-        compose.onNode(hasText("2 items moved to folder") and hasAnyAncestor(hasTestTag("action-note"))).assertExists()
-        capture("move-undo-note")
         compose.onNode(hasTestTag("gallery-note-action") and hasAnyAncestor(hasTestTag("action-note"))).performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Moved back").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Moved back").fetchSemanticsNodes().isEmpty() }
         compose.waitUntil(20_000) {
-            model.photos.any { it.uri == source.toString() && it.folderKey == "external_primary:$sourcePath" }
+            relativePath() == sourcePath && model.photos.any { it.uri == source.toString() && it.folderKey == "external_primary:$sourcePath" }
         }
-        assertEquals(sourcePath, relativePath())
         assertEquals(secondPath, relativePath(second))
         assertArrayEquals(originalBytes, originalContents())
         compose.onNodeWithTag("action-note").assertDoesNotExist()
+    }
+
+    @Test fun viewerCopiesIntoSeveralTickedFoldersAndUndoRemovesTheCopies() {
+        openFixture()
+        compose.onNodeWithContentDescription(photoName).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("viewer-edit").fetchSemanticsNodes().isNotEmpty() }
+        openMoveDialog()
+        // It opens for moving, without the folder the photo is in and without the copy button.
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("move-folder-$secondPath").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("move-choice-move").assertIsSelected()
+        compose.onNodeWithTag("move-folder-$sourcePath").assertDoesNotExist()
+        compose.onNodeWithTag("copy-to-folders").assertDoesNotExist()
+
+        compose.onNodeWithTag("move-choice-copy").performClick()
+        compose.onNodeWithTag("copy-to-folders").assertIsNotEnabled()
+        compose.onNodeWithTag("move-folder-$sourcePath").performScrollTo().assert(hasText("Already here")).assertIsNotEnabled()
+        compose.onNodeWithTag("move-folder-$secondPath").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithTag("copy-to-folders").assert(hasText("Copy to 1 folder", substring = true))
+        // A new folder comes ticked, and exists only once something is copied into it.
+        enterNewDestination()
+        compose.onNodeWithTag("confirm-new-folder").performClick()
+        compose.onNodeWithTag("move-folder-$destinationPath").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("copy-to-folders").assert(hasText("Copy to 2 folders", substring = true))
+        assertTrue(photosIn(destinationPath).isEmpty())
+        capture("copy-photo")
+        compose.onNodeWithTag("move-choice-copy").performClick()
+        compose.onNodeWithTag("copy-to-folders").assert(hasText("Copy to 2 folders", substring = true))
+        // Two fingers arrange the folders here as well, for the Folders page too, and neither tick nor untick one.
+        compose.pinchColumns("move-folder-grid", .30f, .20f)
+        compose.runOnIdle { assertEquals(3, AppPreferences(context).folderColumns()) }
+        compose.onNodeWithTag("copy-to-folders").assert(hasText("Copy to 2 folders", substring = true))
+        capture("copy-photo-three")
+        compose.pinchColumns("move-folder-grid", .20f, .30f)
+        compose.runOnIdle { assertEquals(2, AppPreferences(context).folderColumns()) }
+        // Changing to Move and back starts over.
+        compose.onNodeWithTag("move-choice-move").performClick()
+        compose.onNodeWithTag("move-folder-$destinationPath").assertDoesNotExist()
+        compose.onNodeWithTag("move-choice-copy").performClick()
+        compose.onNodeWithTag("copy-to-folders").assertIsNotEnabled()
+        enterNewDestination()
+        compose.onNodeWithTag("confirm-new-folder").performClick()
+        compose.onNodeWithTag("move-folder-$secondPath").performScrollTo().performClick()
+        compose.onNodeWithTag("copy-to-folders").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("action-note").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Copied to 2 folders") and hasAnyAncestor(hasTestTag("action-note"))).assertExists()
+        capture("copy-undo-viewer")
+        assertEquals(sourcePath, relativePath())
+        assertArrayEquals(originalBytes, originalContents())
+        assertEquals(1, photosIn(destinationPath).size)
+        assertEquals(2, photosIn(secondPath).size)
+
+        compose.onNode(hasTestTag("gallery-note-action") and hasAnyAncestor(hasTestTag("action-note"))).performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Copies removed").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(photosIn(destinationPath).isEmpty())
+        assertEquals(listOf(second), photosIn(secondPath))
+        assertArrayEquals(originalBytes, originalContents())
     }
 
     @Test fun folderColumnSettingChangesActualFolderGridAndPersistsAcrossActivityRecreation() {
@@ -209,6 +267,12 @@ class PhotoActionsUiTest {
             capture("settings-media-management")
             compose.onNodeWithContentDescription("Back").performClick()
         }
+
+        // As with photos, two fingers do the same, without opening a folder.
+        compose.pinchColumns("folder-grid", .20f, .30f)
+        assertFolderColumns(2)
+        compose.pinchColumns("folder-grid", .30f, .20f)
+        assertFolderColumns(3)
 
         compose.activityRule.scenario.recreate()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("folder-grid").fetchSemanticsNodes().isNotEmpty() }
@@ -246,6 +310,12 @@ class PhotoActionsUiTest {
         compose.onNodeWithText("Internal storage · ${sourcePath.trimEnd('/')}").assertExists()
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithContentDescription("Back to folders").performClick()
+    }
+
+    private fun photosIn(path: String): List<Uri> {
+        val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        return context.contentResolver.query(images, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(path), null)!!
+            .use { cursor -> buildList { while (cursor.moveToNext()) add(android.content.ContentUris.withAppendedId(images, cursor.getLong(0))) } }
     }
 
     private fun openMoveDialog() {
@@ -292,6 +362,27 @@ class PhotoActionsUiTest {
     }
 
     private fun originalContents(): ByteArray = context.contentResolver.openInputStream(source)!!.use { it.readBytes() }
+
+    /** The move page shows folders as the Folders page is arranged: tiles per row, a list, and with or without numbers. */
+    private fun moveFoldersFollowTheFoldersPage() {
+        fun width() = compose.onNodeWithTag("move-new-folder").fetchSemanticsNode().size.width
+        val folder = compose.onNodeWithTag("move-folder-$secondPath")
+        val twoPerRow = width()
+        folder.performScrollTo().assert(hasText("1") and hasText(secondPath.trimEnd('/')))
+        compose.runOnIdle { model.changeFolderColumns(4) }
+        compose.waitForIdle()
+        assertTrue("Four per row are smaller than two", width() < twoPerRow * 0.6f)
+        capture("move-selection-four")
+        compose.runOnIdle { model.changeFolderLayout(PhotoLayout.LIST) }
+        compose.waitForIdle()
+        assertTrue("A list row is wider than a tile", width() > twoPerRow * 1.5f)
+        folder.performScrollTo().assert(hasText("1 item") and hasText(secondPath.trimEnd('/')))
+        capture("move-selection-list")
+        compose.runOnIdle { model.changeShowCoverCounts(false) }
+        folder.performScrollTo().assert(!hasText("1 item") and hasText(secondPath.trimEnd('/')))
+        compose.runOnIdle { model.changeShowCoverCounts(true); model.changeFolderLayout(PhotoLayout.GRID); model.changeFolderColumns(2) }
+        compose.waitForIdle()
+    }
 
     private fun capture(name: String) {
         compose.waitForIdle()

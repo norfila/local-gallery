@@ -34,10 +34,16 @@ class CountriesUiTest {
             photo(3, "California.jpg", 37.7749, -122.4194, Color.rgb(147, 156, 116)),
         )
         val arrangement = mutableStateOf(CoverArrangement())
-        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { CountriesScreen(photos, true, {}, { opened.set(it.uri) }, arrangement = arrangement.value) } }
+        compose.setContent { GalleryTheme(ThemeMode.LIGHT) { CountriesScreen(photos, true, {}, { opened.set(it.uri) }, arrangement = arrangement.value,
+            onCoverColumnsChange = { arrangement.value = arrangement.value.copy(columns = it) }) } }
         compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("country-DE")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("country-AT").assertHasClickAction()
         compose.onNodeWithTag("country-DE").assertHasClickAction()
+        val columns = arrangement.value.columns
+        compose.pinchColumns("countries-grid", .30f, .20f)
+        compose.runOnIdle { assertEquals(columns + 1, arrangement.value.columns) }
+        compose.pinchColumns("countries-grid", .20f, .30f)
+        compose.runOnIdle { assertEquals(columns, arrangement.value.columns) }
         compose.onNodeWithTag("country-US").assertHasClickAction()
         capture("countries-light")
         // The number of photos sits under the name, as a plain number, and can be switched off.

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.28.0] - 2026-12-24
+
+### Added
+- **Copy** photos and videos into one or several folders at once. "Move to folder" is now **Move or copy**: the originals stay where they are, a file with the same name is never overwritten, and **Undo** removes the copies.
+- Folders, albums and countries: pinch or spread two fingers to change how many are in a row, as with photos. It also works where you choose a folder or an album.
+- Tapping the view name above the photos ("All items") opens the choice of view.
+
+### Changed
+- **Move or copy** and **Add to album** look like your Folders page: grid or list, how many in a row, corners and numbers.
+- In the bar for selected photos, the button for moving and copying says **To folder**.
+- The notes after moving, and after removing photos from an album, go sooner.
+
+### Fixed
+- Photos in another app's folder, such as WhatsApp's, could not be moved because Android refused it (Android 11 and newer). Gallery now copies such a photo, checks the copy and deletes the original once the Undo note is gone.
+- After the app had rebuilt its screen, for example after a language change, pages such as Settings opened without sliding up.
+
 ## [0.27.0] - 2026-12-20
 
 ### Added

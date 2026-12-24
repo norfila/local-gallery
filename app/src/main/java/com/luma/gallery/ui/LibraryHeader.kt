@@ -138,10 +138,12 @@ internal fun CompactLibraryContext(
     /** When set, [view] opens a menu of the views (All, Photos, Videos, Folders), [currentView] chosen. */
     onViewSelect: ((LibraryShortcut) -> Unit)? = null,
     currentView: LibraryShortcut = LibraryShortcut.ALL,
+    /** Whether [view] is an album's; the library's is chosen for the library. */
+    inAlbum: Boolean = false,
 ) {
     val viewLabel: @Composable (Modifier) -> Unit = { modifier ->
         if (view != null) {
-            if (onViewSelect != null) ContextViewChoice(view, currentView, onViewSelect, modifier) else ContextViewLabel(view, modifier)
+            if (onViewSelect != null) ContextViewChoice(view, currentView, onViewSelect, inAlbum, modifier) else ContextViewLabel(view, modifier)
         }
     }
     Row(
@@ -177,20 +179,20 @@ private fun ContextViewLabel(view: String, modifier: Modifier = Modifier) {
 
 /** The view's name with a small arrow; a tap opens the views to choose from, in the app's own menu. */
 @Composable
-private fun ContextViewChoice(view: String, current: LibraryShortcut, onSelect: (LibraryShortcut) -> Unit, modifier: Modifier = Modifier) {
+private fun ContextViewChoice(view: String, current: LibraryShortcut, onSelect: (LibraryShortcut) -> Unit, inAlbum: Boolean, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    val choose = stringResource(R.string.album_view_choose)
+    val choose = stringResource(if (inAlbum) R.string.album_view_choose else R.string.library_view_choose)
     Box(modifier) {
         Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
             .clickable(onClickLabel = choose, role = Role.Button) { open = true }.padding(horizontal = 4.dp)
-            .testTag("album-view-choice"), verticalAlignment = Alignment.CenterVertically) {
+            .testTag(if (inAlbum) "album-view-choice" else "library-current-view"), verticalAlignment = Alignment.CenterVertically) {
             ContextViewLabel(view, Modifier.weight(1f, fill = false))
             Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         GalleryMenu(open, onDismissRequest = { open = false }) {
             LibraryShortcut.entries.forEach { option ->
                 GalleryMenuChoice(stringResource(option.labelRes), option == current, onClick = { open = false; onSelect(option) },
-                    modifier = Modifier.testTag("album-view-${option.name.lowercase()}"), icon = option.icon)
+                    modifier = Modifier.testTag("${if (inAlbum) "album" else "library"}-view-${option.name.lowercase()}"), icon = option.icon)
             }
         }
     }

@@ -21,6 +21,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import com.luma.gallery.MainActivity
 import com.luma.gallery.data.*
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,7 +34,8 @@ import java.io.File
 
 /** Uses the activity and published image/video files to exercise the new gallery controls. */
 class GalleryV4UiTest {
-    private val compose = createAndroidComposeRule<MainActivity>()
+    // Resumes on the main thread, as the app does; see SearchWorkspaceTest for the search count that otherwise got lost.
+    private val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val media = mutableListOf<Uri>()
     private val suffix = UUID.randomUUID().toString().take(8)
@@ -302,6 +304,27 @@ class GalleryV4UiTest {
         compose.onNodeWithTag("library-shortcut-all").assertIsSelected()
     }
 
+    @Test fun theViewNameAboveThePhotosOpensTheViews() {
+        assertCurrentView("All items")
+        compose.onNodeWithTag("library-current-view").performClick()
+        compose.onNodeWithTag("library-view-all").assertIsSelected()
+        compose.onNodeWithTag("library-view-videos").performClick()
+        compose.onNodeWithTag("library-view-videos").assertDoesNotExist()
+        assertCurrentView("Videos")
+        // The strip above the bar and this menu agree on the view.
+        bottomNavigation("Library").performClick()
+        compose.onNodeWithTag("library-shortcut-videos").assertIsSelected()
+        compose.onNodeWithTag("library-shortcut-folders").performClick()
+        assertCurrentView("Folders")
+        compose.onNodeWithTag("library-current-view").performClick()
+        compose.onNodeWithTag("library-view-folders").assertIsSelected()
+        compose.onNodeWithTag("library-view-all").performClick()
+        assertCurrentView("All items")
+        // Favorites is a page of its own: its name offers no other views.
+        openPage("Favorites")
+        compose.onNodeWithTag("library-current-view").assertHasNoClickAction()
+    }
+
     @Test fun libraryShortcutsPreserveSearchAndMetadataFilters() {
         searchFixtures()
         waitForDescription(highName)
@@ -396,18 +419,7 @@ class GalleryV4UiTest {
         val grid = compose.onNodeWithTag("photo-grid").fetchSemanticsNode().boundsInRoot
         val navigation = compose.onNodeWithTag("floating-navigation").fetchSemanticsNode().boundsInRoot
         assertTrue("Photos extend beneath the floating navigation", grid.bottom > navigation.top)
-        compose.onNodeWithTag("photo-grid").performTouchInput {
-            val midpoint = Offset(centerX, minOf(centerY, width * .45f))
-            down(0, midpoint - Offset(width * .30f, 0f))
-            down(1, midpoint + Offset(width * .30f, 0f))
-            repeat(12) { step ->
-                val radius = width * (.30f - .10f * (step + 1) / 12f)
-                updatePointerTo(0, midpoint - Offset(radius, 0f))
-                updatePointerTo(1, midpoint + Offset(radius, 0f))
-                move(delayMillis = 20)
-            }
-            up(0); up(1)
-        }
+        compose.pinchColumns("photo-grid", .30f, .20f)
         assertGrid("Grid, 4 columns")
         compose.runOnIdle { assertEquals(4, AppPreferences(context).photoColumns()) }
         compose.onNodeWithContentDescription("Cancel selection").assertDoesNotExist()

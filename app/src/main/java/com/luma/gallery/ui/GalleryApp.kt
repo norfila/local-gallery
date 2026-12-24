@@ -12,10 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -28,10 +26,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,13 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -79,7 +70,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -88,16 +78,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import coil.compose.AsyncImage
 import com.luma.gallery.GalleryViewModel
 import com.luma.gallery.R
 import com.luma.gallery.data.*
-import com.luma.gallery.image.rememberThumbnailRequest
 import com.luma.gallery.widget.AlbumWidgetProvider
-import com.luma.gallery.widget.AlbumWidgetSize
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -215,6 +199,9 @@ fun GalleryApp(
     val mapOnScreen = remember { BooleanArray(1) }
     var movingPhotos by remember { mutableStateOf<List<Photo>>(emptyList()) }
     var moveNote by remember { mutableStateOf<MoveNote?>(null) }
+    var copyNote by remember { mutableStateOf<CopyNote?>(null) }
+    // Items a move gave a new URI, old to new, until the library has them: an open photo stays open across it.
+    var replacedUris by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var editedPhoto by remember { mutableStateOf<Photo?>(null) }
     var viewerUris by remember { mutableStateOf<List<String>>(emptyList()) }
     // The photo the viewer shows now, after paging; the map keeps it in view in the place it was opened from.
@@ -449,6 +436,10 @@ fun GalleryApp(
         }
     }
 
+    val chooseLibraryView: (LibraryShortcut) -> Unit = { shortcut ->
+        libraryShortcut = shortcut; libraryMenuOpen = false
+        selectedFolderKey = null; selected = emptySet()
+    }
     fun navigate(destination: Destination, countries: Boolean = false, library: LibraryShortcut = LibraryShortcut.ALL, clearQuery: Boolean = true,
                  hidden: Boolean = false, stats: Boolean = false, favorites: Boolean = false) {
         focus.clearFocus(); keyboard?.hide()
@@ -575,7 +566,7 @@ fun GalleryApp(
                 AlbumList(model.albums.filter { it.name.contains(query.search, ignoreCase = true) }, model.photos,
                     onOpen = { selectedAlbumId = it.id; query = PhotoQuery() },
                     onNew = { newAlbum = true }, arrangement = coverArrangement, onArrange = { folderLayoutOpen = true },
-                    bottomContentPadding = barClearance + 18.dp + systemBottom,
+                    bottomContentPadding = barClearance + 18.dp + systemBottom, onColumnsChange = model::changeFolderColumns,
                 )
             } else {
                 AnimatedVisibility(barsShown) { Column(Modifier.padding(horizontal = 22.dp)) {
@@ -615,9 +606,11 @@ fun GalleryApp(
                             view = if (tab == Destination.LIBRARY && selectedFolderKey == null) stringResource(if (hiddenView) R.string.hidden_title
                                 else if (favoritesView) R.string.nav_favorites else libraryShortcut.labelRes)
                                 else if (album != null && openAlbumFolder == null) stringResource(albumView.labelRes) else null,
-                            // In an album its name opens the choice of view; the library has its own in the bar and the side menu.
-                            onViewSelect = if (album != null && openAlbumFolder == null) ({ chooseAlbumView(it); selected = emptySet() }) else null,
-                            currentView = albumView,
+                            // The name opens the choice of view, in an album as in the library (there also in the bar and the side menu).
+                            onViewSelect = if (album != null && openAlbumFolder == null) ({ chooseAlbumView(it); selected = emptySet() })
+                                else if (plainLibrary && selectedFolderKey == null) chooseLibraryView else null,
+                            currentView = if (album != null) albumView else libraryShortcut,
+                            inAlbum = album != null,
                             count = (if (listingPending && filtered.isEmpty()) ""
                                 else if (model.readingDetails) stringResource(R.string.reading_metadata, model.loaded, model.photos.size)
                                 else if (showingFolders) pluralStringResource(R.plurals.folder_count, folderCount, folderCount)
@@ -646,13 +639,13 @@ fun GalleryApp(
                         backHandlingEnabled = !drawer.isOpen && selected.isEmpty(), columns = model.photoColumns, layout = model.photoLayout,
                         selectedUris = selected, onSelectionChange = { selected = it },
                         onColumnsChange = model::changePhotoColumns, bottomContentPadding = barClearance + 18.dp + systemBottom, initialCountry = countryFocus,
-                        arrangement = coverArrangement, onArrange = { folderLayoutOpen = true })
+                        arrangement = coverArrangement, onArrange = { folderLayoutOpen = true }, onCoverColumnsChange = model::changeFolderColumns)
                 } else if (hiddenView && selectedFolderKey == null && (needsHiddenSetup || base.isEmpty())) {
                     if (needsHiddenSetup) HiddenSetup(hiddenActions, onStorageAccess = onRequestPhotos, modifier = Modifier.weight(1f), bottomContentPadding = barClearance + 24.dp + systemBottom)
                     else HiddenEmpty(model.scanningHidden, onManage = { hiddenAccessOpen = true })
                 } else if (showingFolders && filtered.isNotEmpty()) {
                     FoldersScreen(filtered, onOpen = { if (showingAlbumFolders) albumFolderKey = it else selectedFolderKey = it; selected = emptySet() }, modifier = Modifier.weight(1f),
-                        arrangement = coverArrangement, bottomContentPadding = barClearance + 18.dp + systemBottom)
+                        arrangement = coverArrangement, bottomContentPadding = barClearance + 18.dp + systemBottom, onColumnsChange = model::changeFolderColumns)
                 } else if (tab == Destination.PLACES) {
                     mapShown = true
                 } else {
@@ -733,7 +726,7 @@ fun GalleryApp(
               if (staying > 0) scope.launch {
                   val result = snackbar.showNote(resources.getQuantityString(R.plurals.album_linked_photos_stay, staying),
                       title = resources.getQuantityString(R.plurals.album_linked_photos_stay_title, staying, staying),
-                      icon = Icons.Outlined.Link, action = resources.getString(R.string.album_linked_folders))
+                      icon = Icons.Outlined.Link, action = resources.getString(R.string.album_linked_folders), millis = LONGER_NOTE_MILLIS)
                   if (result == SnackbarResult.ActionPerformed) folderAlbum = album
               }
           })
@@ -761,10 +754,7 @@ fun GalleryApp(
       }, items = barItems, showLabels = model.navigationLabels, size = model.navigationSize,
           libraryMenuExpanded = libraryMenuOpen, libraryMenuAvailable = plainLibrary,
           currentLibraryView = libraryShortcut, onLibraryMenuDismiss = { libraryMenuOpen = false },
-          onLibraryViewSelect = { shortcut ->
-              libraryShortcut = shortcut; libraryMenuOpen = false
-              selectedFolderKey = null; selected = emptySet()
-          })
+          onLibraryViewSelect = chooseLibraryView)
       }
       // Keep ordinary map panning free; the left edge still opens the navigation drawer.
       if (tab == Destination.PLACES && viewerUri == null && !mapMaximized) Box(Modifier.width(18.dp).fillMaxHeight().pointerInput(drawer) {
@@ -843,10 +833,15 @@ fun GalleryApp(
             lookup[external.uri] = member ?: external
         }
         val libraryUris = remember(model.photos) { model.photos.mapTo(HashSet(model.photos.size)) { it.uri } }
-        val viewing = viewerUris.mapNotNull { lookup[it] }
+        // A moved item that got a new URI takes the old one's place as soon as the library has it.
+        fun current(shown: String) = replacedUris[shown]?.takeIf { it in lookup } ?: shown
+        val viewing = viewerUris.mapNotNull { lookup[current(it)] }.distinctBy { it.uri }
+        LaunchedEffect(model.photos, replacedUris) {
+            if (viewerUris.any { current(it) != it }) { viewerUris = viewerUris.map(::current); viewerUri = viewerUri?.let(::current) }
+        }
         // The shown items can disappear (deleted elsewhere, access revoked); never keep an invisible viewer open.
         if (viewing.isEmpty()) LaunchedEffect(Unit) { viewerUri = null; if (requestedPhoto != null) onPhotoRequestHandled() }
-        else key(viewerOpenings) { PhotoViewer(viewing, uri, { photo ->
+        else key(viewerOpenings) { PhotoViewer(viewing, current(uri), { photo ->
             if (model.photos.any { it.uri == photo.uri }) addingUris = setOf(photo.uri)
             else externalAlbumNotice = true
         }, { viewerUri = null; if (requestedPhoto != null) onPhotoRequestHandled() },
@@ -876,31 +871,66 @@ fun GalleryApp(
         })
     }
     // One tap on a folder moves the files, so the note that follows offers to put them back.
-    val undoMove = rememberMoveUndo { _, failed ->
+    val undoMove = rememberMoveUndo { _, failed, putBack ->
+        replacedUris = putBack
+        model.photosReplaced(putBack)
         model.refresh()
         scope.launch {
-            if (failed == 0) snackbar.showNote(resources.getString(R.string.move_undone), icon = NoteIcons.Done)
+            if (failed == 0) snackbar.showNote(resources.getString(R.string.move_undone), icon = NoteIcons.Done, millis = QUICK_NOTE_MILLIS)
             else snackbar.showNote(resources.getQuantityString(R.plurals.move_undo_failed, failed, failed), icon = NoteIcons.Problem)
         }
     }
-    if (movingPhotos.isNotEmpty()) MoveDestinationPage(movingPhotos, model.photos, onDismiss = { movingPhotos = emptyList() }, onMoved = { moved, failed, asked ->
+    if (movingPhotos.isNotEmpty()) MoveDestinationPage(movingPhotos, model.photos, coverArrangement, model::changeFolderColumns, onDismiss = { movingPhotos = emptyList() }, onMoved = { result, asked ->
         if (asked) androidAsked()
         val one = movingPhotos.size == 1
         val origins = moveOrigins(movingPhotos)
+        val copied = movingPhotos.mapNotNull { photo -> result.replaced[photo.uri]?.let { photo to it } }.toMap()
+        replacedUris = result.replaced
+        model.photosReplaced(result.replaced)
         movingPhotos = emptyList()
         selected = emptySet()
         model.refresh()
+        copyNote = null
         moveNote = MoveNote(when {
-            failed > 0 -> resources.getString(R.string.move_partial, moved, failed)
+            result.failed > 0 -> resources.getString(R.string.move_partial, result.moved, result.failed)
             one -> resources.getString(R.string.move_done)
-            else -> resources.getQuantityString(R.plurals.move_done_count, moved, moved)
-        }, origins)
+            else -> resources.getQuantityString(R.plurals.move_done_count, result.moved, result.moved)
+        }, origins, copied)
+    }, onCopied = { result ->
+        movingPhotos = emptyList()
+        selected = emptySet()
+        model.refresh()
+        moveNote = null
+        copyNote = CopyNote(when {
+            result.failed > 0 -> resources.getString(R.string.copy_partial, result.copies.size, result.failed)
+            result.folders == 1 -> resources.getString(R.string.copy_done)
+            else -> resources.getQuantityString(R.plurals.copy_done_folders, result.folders, result.folders)
+        }, result.copies)
     })
     // Notes sit in a small window of their own, above the floating navigation or, over an open photo, above its bar.
     GallerySnackbarHost(snackbar, window = true, bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
     moveNote?.let { note ->
-        ActionNote(note.message, stringResource(R.string.action_undo), onAction = { moveNote = null; undoMove(note.origins) }, onDismiss = { moveNote = null },
-            bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
+        // Keyed, so that a second move with the same message gets its full time.
+        key(note) {
+            ActionNote(note.message, stringResource(R.string.action_undo), onAction = { note.undone = true; moveNote = null; undoMove(note) }, onDismiss = { moveNote = null },
+                millis = if (note.copied.isEmpty()) QUICK_NOTE_MILLIS else LONGER_NOTE_MILLIS,
+                bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp)
+            DisposableEffect(Unit) { onDispose { if (!note.undone) model.deleteMovedOriginals(note.copied) } }
+        }
+    }
+    val copyService = remember(context) { PhotoMoveService(context) }
+    copyNote?.let { note ->
+        key(note) {
+            ActionNote(note.message, stringResource(R.string.action_undo), onAction = {
+                copyNote = null
+                scope.launch {
+                    val failed = copyService.removeCopies(note.copies)
+                    model.refresh()
+                    if (failed == 0) snackbar.showNote(resources.getQuantityString(R.plurals.copy_undone, note.copies.size), icon = NoteIcons.Done, millis = QUICK_NOTE_MILLIS)
+                    else snackbar.showNote(resources.getQuantityString(R.plurals.copy_undo_failed, failed, failed), icon = NoteIcons.Problem)
+                }
+            }, onDismiss = { copyNote = null }, bottom = if (viewerUri == null) barClearance + 6.dp else 100.dp, icon = Icons.Outlined.ContentCopy)
+        }
     }
     // After the Undo note, so the two do not compete.
     if (offerMediaManagement && moveNote == null) {
@@ -925,7 +955,7 @@ fun GalleryApp(
             addingUris = emptySet(); selected = emptySet()
             scope.launch { snackbar.showNote(resources.getString(R.string.album_added, album), icon = Icons.Outlined.BookmarkAdded) }
         }
-        AlbumDestinationPage(model.albums, model.photos, addingUris.size,
+        AlbumDestinationPage(model.albums, model.photos, addingUris.size, coverArrangement, model::changeFolderColumns,
             onChoose = { model.addPhotos(it.id, addingUris); added(it.name) },
             onCreate = { name -> model.createAlbum(name, addingUris, onCreated = { added(name) }) },
             onDismiss = { addingUris = emptySet() })
@@ -1073,7 +1103,7 @@ internal fun EmptyState(icon: ImageVector, title: String, message: String, actio
 
 @Composable
 private fun AlbumList(albums: List<Album>, photos: List<Photo>, onOpen: (Album) -> Unit, onNew: () -> Unit, arrangement: CoverArrangement,
-    onArrange: () -> Unit, bottomContentPadding: Dp = 114.dp) {
+    onArrange: () -> Unit, onColumnsChange: (Int) -> Unit, bottomContentPadding: Dp = 114.dp) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 24.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(pluralStringResource(R.plurals.album_count, albums.size, albums.size), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1087,25 +1117,19 @@ private fun AlbumList(albums: List<Album>, photos: List<Photo>, onOpen: (Album) 
             EmptyState(Icons.Outlined.CollectionsBookmark, stringResource(R.string.albums_empty_title), stringResource(R.string.albums_empty_message), stringResource(R.string.albums_empty_action), onNew)
         } else CoverCollection(albums, key = { it.id }, arrangement, stringResource(R.string.nav_albums),
             entry = { album -> albumEntry(album, photos) }, onOpen = onOpen, testTag = "album-grid", top = 12.dp,
-            bottomContentPadding = bottomContentPadding)
+            bottomContentPadding = bottomContentPadding, onColumnsChange = onColumnsChange)
     }
 }
 
 /** An album as a cover entry: its cover, name, the number of its items and, in words, its photos and linked folders. */
 @Composable
-private fun albumEntry(album: Album, photos: List<Photo>, tag: String = "album-${album.id}"): CoverEntry {
+internal fun albumEntry(album: Album, photos: List<Photo>, tag: String = "album-${album.id}"): CoverEntry {
     val contents = remember(album, photos) { album.photos(photos) }
     val cover = remember(album, photos) { album.coverPhoto(photos) }
     val photoCount = pluralStringResource(R.plurals.photo_count, contents.size, contents.size)
     val words = if (album.folderKeys.isEmpty()) photoCount else stringResource(R.string.album_summary, photoCount,
         pluralStringResource(R.plurals.folder_count, album.folderKeys.size, album.folderKeys.size))
     return CoverEntry(tag, album.name, cover, contents.size, words)
-}
-
-/** An album where a destination album is chosen: the same tile as on the Albums page, with its number. */
-@Composable
-internal fun AlbumTile(album: Album, photos: List<Photo>, modifier: Modifier = Modifier, tag: String = "album-${album.id}", onClick: () -> Unit) {
-    CoverTile(albumEntry(album, photos, tag), RoundedCornerShape(16.dp), compact = false, showCount = true, modifier = modifier, onClick = onClick)
 }
 
 /** Naming a new album, which also says what an album is, or renaming one ([initial] its name), which needs no saying. */

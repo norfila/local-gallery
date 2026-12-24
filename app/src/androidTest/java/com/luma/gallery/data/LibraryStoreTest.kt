@@ -52,6 +52,25 @@ class LibraryStoreTest {
         assertEquals("Favorites", store.albums().single().name)
     }
 
+    @Test fun aPhotoWithANewUriKeepsItsAlbumsCoverHeartAndRating() {
+        val old = "content://photos/1"
+        val new = "content://photos/9"
+        val album = store.createAlbum("Chat")
+        store.addPhotos(album.id, setOf(old, "content://photos/2"))
+        store.setAlbumCover(album.id, old)
+        store.setFavorites(setOf(old, "content://photos/2"), true)
+        store.setMarkedInAndroid(setOf(old), true)
+        store.setRating(old, 3)
+
+        store.replacePhotos(mapOf(old to new))
+
+        assertEquals(setOf(new, "content://photos/2"), store.albums().single().photoUris)
+        assertEquals(new, store.albums().single().coverUri)
+        assertEquals(setOf(new, "content://photos/2"), store.favorites())
+        assertEquals(setOf(new), store.markedInAndroid())
+        assertEquals(mapOf(new to 3), store.ratings())
+    }
+
     @Test fun removingLinksLeavesTheAlbumAndOtherLinksIntact() {
         val album = store.createAlbum("Selection")
         store.addPhotos(album.id, setOf("content://photos/1", "content://photos/2"))

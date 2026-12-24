@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -207,11 +206,8 @@ internal fun GallerySearchWorkspace(
 /** Clearing lives in the selected-filters header, so the footer only shows the results. */
 @Composable
 private fun SearchResultsFooter(label: String, onShow: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Button(onClick = onShow, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 46.dp).testTag("search-show-results"), shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)) {
-        Text(label, Modifier.testTag("search-result-count").semantics { liveRegion = LiveRegionMode.Polite }, textAlign = TextAlign.Center)
-    }
+    FooterButton(label, onShow, Modifier.testTag("search-show-results"),
+        Modifier.testTag("search-result-count").semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 @Composable

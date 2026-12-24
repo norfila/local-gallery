@@ -56,7 +56,7 @@ class MediaRepository(context: Context) : Closeable {
             MediaStore.Images.Media.HEIGHT, MediaStore.Images.Media.SIZE, MediaStore.Images.Media.MIME_TYPE,
         ).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.MediaColumns.IS_FAVORITE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Images.Media.RELATIVE_PATH)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { add(MediaStore.Images.Media.RELATIVE_PATH); add(MediaStore.MediaColumns.OWNER_PACKAGE_NAME) }
             else {
                 @Suppress("DEPRECATION")
                 add(MediaStore.Images.Media.DATA)
@@ -95,6 +95,10 @@ class MediaRepository(context: Context) : Closeable {
                     if (hidden && !showHidden) continue
                     val folderKey = "$volume:${path.ifBlank { "bucket/${number(MediaStore.Images.Media.BUCKET_ID)}" }}/"
                     val dateModified = number(MediaStore.Images.Media.DATE_MODIFIED)
+                    val dateAdded = number(MediaStore.Images.Media.DATE_ADDED)
+                    // A copy Gallery made to move an item (see PhotoMoveService) is new to Android but keeps the file's date.
+                    val ownCopy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && dateModified in 1 until dateAdded &&
+                        text(MediaStore.MediaColumns.OWNER_PACKAGE_NAME) == appContext.packageName
                     photos += Photo(
                         // MediaStore row IDs can repeat on another storage volume. The URI is
                         // the persistent identity; this numeric ID is unique within this snapshot.
@@ -104,7 +108,7 @@ class MediaRepository(context: Context) : Closeable {
                         folder = path.substringAfterLast('/').ifBlank { bucket.ifBlank { appContext.getString(R.string.storage_fallback) } },
                         folderKey = folderKey,
                         dateTaken = number(MediaStore.Images.Media.DATE_TAKEN).takeIf { it > 0 }
-                            ?: (number(MediaStore.Images.Media.DATE_ADDED).takeIf { it > 0 } ?: dateModified) * 1000L,
+                            ?: (dateAdded.takeIf { it > 0 && !ownCopy } ?: dateModified) * 1000L,
                         dateModified = dateModified,
                         width = number(MediaStore.Images.Media.WIDTH).toInt().coerceAtLeast(0),
                         height = number(MediaStore.Images.Media.HEIGHT).toInt().coerceAtLeast(0),

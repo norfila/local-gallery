@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -164,8 +163,6 @@ internal fun PhotoGrid(
     }
     val currentSelection by rememberUpdatedState(selected)
     val changeSelection by rememberUpdatedState(onSelectionChange)
-    val currentColumns by rememberUpdatedState(columns.coerceIn(1, 6))
-    val changeColumns by rememberUpdatedState(onColumnsChange)
     var drag by remember { mutableStateOf<PhotoSelectionDrag?>(null) }
     // Selecting is felt as well as seen: a firm pulse when a long press starts it, a light tick for every tile a
     // drag adds or removes, for a tap while selecting and for a month's checkbox. The phone's own touch-feedback
@@ -245,39 +242,8 @@ internal fun PhotoGrid(
         }
     }
 
-    // Observe before scrolling/selection. Once a second finger joins, this gesture belongs
-    // to density adjustment until both fingers lift, even when a column limit is reached.
-    // Do not key this handler on columns: reflow must not cancel an ongoing pinch.
     val list = layout == PhotoLayout.LIST
     val gridColumns = if (list) 1 else columns.coerceIn(1, 6)
-    val densityModifier = if (onColumnsChange == null || list) Modifier else Modifier.pointerInput(Unit) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            var pinching = false
-            var zoom = 1f
-            var gestureColumns = currentColumns
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val pressed = event.changes.count { it.pressed }
-                if (pressed > 1) {
-                    pinching = true
-                    val scale = event.calculateZoom()
-                    if (scale.isFinite() && scale > 0f) zoom = (zoom * scale).coerceIn(.05f, 20f)
-                    while (zoom <= 1f / 1.25f) {
-                        val next = (gestureColumns + 1).coerceAtMost(6)
-                        if (next != gestureColumns) { gestureColumns = next; changeColumns?.invoke(next) }
-                        zoom *= 1.25f
-                    }
-                    while (zoom >= 1.25f) {
-                        val next = (gestureColumns - 1).coerceAtLeast(1)
-                        if (next != gestureColumns) { gestureColumns = next; changeColumns?.invoke(next) }
-                        zoom /= 1.25f
-                    }
-                }
-                if (pinching) event.changes.forEach { it.consume() }
-            } while (event.changes.any { it.pressed })
-        }
-    }
     val selectionModifier = if (onSelectionChange == null) Modifier else Modifier.pointerInput(orderedUris, layout, columns) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -335,7 +301,7 @@ internal fun PhotoGrid(
     // Where the list is on the screen, for a photo on its way back into its small picture: it is cut to this area,
     // so it goes under the bar above the list as its small picture does.
     val listArea = remember { PhotoListArea() }
-    val gridModifier = modifier.fillMaxWidth().then(densityModifier).then(selectionModifier).then(coastingTapModifier).testTag("photo-grid")
+    val gridModifier = modifier.fillMaxWidth().pinchColumns(columns, onColumnsChange.takeUnless { list }).then(selectionModifier).then(coastingTapModifier).testTag("photo-grid")
         .semantics { stateDescription = gridDescription }.photoListArea(listArea)
     val padding = PaddingValues(start = PhotoGridSideMargin, end = PhotoGridSideMargin, bottom = bottomContentPadding)
     CompositionLocalProvider(LocalPhotoListArea provides listArea) {

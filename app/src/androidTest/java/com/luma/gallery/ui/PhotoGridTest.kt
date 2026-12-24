@@ -357,22 +357,7 @@ class PhotoGridTest {
         }
     }
 
-    /** Fractions specify each finger's distance from the midpoint, relative to grid width. */
-    private fun pinchColumns(startRadius: Float, endRadius: Float) {
-        compose.onNodeWithTag("photo-grid").performTouchInput {
-            val midpoint = Offset(centerX, minOf(centerY, width * .45f))
-            down(0, midpoint - Offset(width * startRadius, 0f))
-            down(1, midpoint + Offset(width * startRadius, 0f))
-            repeat(12) { step ->
-                val radius = width * (startRadius + (endRadius - startRadius) * (step + 1) / 12f)
-                updatePointerTo(0, midpoint - Offset(radius, 0f))
-                updatePointerTo(1, midpoint + Offset(radius, 0f))
-                move(delayMillis = 20)
-            }
-            up(0)
-            up(1)
-        }
-    }
+    private fun pinchColumns(startRadius: Float, endRadius: Float) = compose.pinchColumns("photo-grid", startRadius, endRadius)
 
     private fun dragAcrossTiles(start: Int, far: Int, back: Int) {
         val origin = compose.onNodeWithTag("photo-grid").fetchSemanticsNode().boundsInRoot.topLeft

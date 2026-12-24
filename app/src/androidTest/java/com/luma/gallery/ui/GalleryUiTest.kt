@@ -659,6 +659,16 @@ class GalleryUiTest {
         compose.onNodeWithTag("linked-folders-page").assertDoesNotExist()
     }
 
+    /** One more in a row and back to what it was, kept in the setting that folders, albums and countries share. */
+    private fun twoFingersArrange(tag: String) {
+        val before = AppPreferences(context).folderColumns()
+        assertTrue("Room for one more", before < 6)
+        compose.pinchColumns(tag, .30f, .20f)
+        compose.runOnIdle { assertEquals(before + 1, AppPreferences(context).folderColumns()) }
+        compose.pinchColumns(tag, .20f, .30f)
+        compose.runOnIdle { assertEquals(before, AppPreferences(context).folderColumns()) }
+    }
+
     private fun linkedKeys(): Set<String> = LibraryStore(context).use { store -> store.albums().firstOrNull { it.name == albumName }?.folderKeys.orEmpty() }
 
     @Test fun albumCoverIsMarkedAndATapChangesItAndItPersists() {
@@ -677,10 +687,13 @@ class GalleryUiTest {
         compose.onNodeWithTag("album-destination-page").assertIsDisplayed()
         compose.onNodeWithTag("album-destination-new").assertIsDisplayed()
         capture("album-destination")
+        twoFingersArrange("album-destination-grid")
+        compose.onNodeWithTag("album-destination-page").assertIsDisplayed()
         compose.onNode(hasText(albumName) and hasAnyAncestor(hasTestTag("album-destination-page"))).performClick()
         compose.onNodeWithTag("album-destination-page").assertDoesNotExist()
         compose.onNodeWithContentDescription("Cancel selection").assertDoesNotExist()
         bottomNavigation("Albums").performClick()
+        twoFingersArrange("album-grid")
         compose.onNodeWithText(albumName).performClick()
         // Inside an album the one album action is "From album"; "To album" belongs to every other page.
         compose.onNodeWithContentDescription("gallery-qa-coast.jpg").performTouchInput { longClick() }
@@ -984,8 +997,12 @@ class GalleryUiTest {
     }
 
     private fun leaveSettings() {
-        // Failed twice in full runs (no window with focus for Back after the favorites sheet closed), never alone: the
-        // failure names the windows and the one with focus.
+        // Espresso chooses the window for Back once and then waits for that one. Right after a sheet closed, Settings may
+        // not have the focus back yet; Espresso then chose the library's window behind it, which never gets the focus.
+        compose.waitUntil("Settings has the focus again", 10_000) {
+            (compose.onNodeWithTag("settings-page").fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view.hasWindowFocus()
+        }
+        // Should it fail again, the failure names the windows and the one with focus.
         try {
             androidx.test.espresso.Espresso.pressBack()
         } catch (failure: RuntimeException) {
@@ -993,6 +1010,10 @@ class GalleryUiTest {
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("gallery-qa-coast.jpg").fetchSemanticsNodes().isNotEmpty() }
     }
+
+    /** The windows on screen and the one with focus, as the window manager sees them. */
+    private fun windowFocus() = shell("dumpsys window").lines()
+        .filter { "mCurrentFocus" in it || "mFocusedApp" in it || "Window #" in it }.joinToString(" / ") { it.trim() }
 
     /** Android's own favorite mark for a photo, or null when it cannot be read. */
     private fun androidFavorite(uri: Uri): Boolean? = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_FAVORITE), null, null, null)
@@ -1002,10 +1023,6 @@ class GalleryUiTest {
     private fun waitThroughAndroidScreen(matcher: SemanticsMatcher) = compose.waitUntil(15_000) {
         runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
     }
-
-    /** The windows on screen and the one with focus, as the window manager sees them. */
-    private fun windowFocus() = shell("dumpsys window").lines()
-        .filter { "mCurrentFocus" in it || "mFocusedApp" in it || "Window #" in it }.joinToString(" / ") { it.trim() }
 
     private fun shell(command: String): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)

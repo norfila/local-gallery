@@ -69,4 +69,18 @@ class PhotoMovePathsTest {
         assertEquals("Pictures/New/", PhotoMovePaths.newFolder("New", mixed))
         assertNull(PhotoMovePaths.newFolder("../New", mixed))
     }
+
+    @Test fun onlyFoldersBelongingToAnAppCountAsAppFolders() {
+        assertTrue(PhotoMovePaths.inAppFolder("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/"))
+        assertFalse(PhotoMovePaths.inAppFolder("WhatsApp/Media/WhatsApp Images/"))
+        assertFalse(PhotoMovePaths.inAppFolder("Pictures/Android/media/"))
+        assertFalse(PhotoMovePaths.inAppFolder(""))
+    }
+
+    @Test fun copyingAlsoShowsTheFolderTheSelectionIsIn() {
+        val photo = Photo(1, "content://1", "a.jpg", "Trips", "external_primary:Pictures/Trips/", 0)
+        val other = Photo(2, "content://2", "b.jpg", "Home", "external_primary:Pictures/Home/", 0)
+        assertEquals(listOf("Pictures/Home/"), PhotoMovePaths.sharedDestinations(listOf(photo, other), listOf(photo)))
+        assertEquals(listOf("Pictures/Home/", "Pictures/Trips/"), PhotoMovePaths.sharedDestinations(listOf(photo, other), listOf(photo), withCurrent = true))
+    }
 }

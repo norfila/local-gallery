@@ -1,17 +1,13 @@
 package com.luma.gallery.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
@@ -178,12 +174,7 @@ private fun LinkedFolderRow(node: FolderNode, level: Int, searching: Boolean, ti
                 Text(node.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.size(28.dp).clip(CircleShape)
-                .then(if (ticked) Modifier.background(colors.primary) else Modifier.border(2.dp, colors.outline, CircleShape)),
-                contentAlignment = Alignment.Center) {
-                if (ticked) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = colors.onPrimary)
-                else Icon(Icons.Outlined.Add, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-            }
+            TickMark(ticked)
         }
     }
 }

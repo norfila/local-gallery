@@ -3,9 +3,6 @@ package com.luma.gallery.ui
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -19,13 +16,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -70,37 +70,52 @@ internal fun DestinationPage(title: String, tag: String, onClose: () -> Unit, cl
     }
 }
 
-/** The first tile of a destination page: make a new album or folder for the items instead of picking one. */
+/** The first tile or row of a destination page: make a new album or folder for the items instead of picking one. */
 @Composable
-internal fun NewDestinationTile(label: String, aspectRatio: Float, cornerRadius: Int, enabled: Boolean = true, labelInset: Dp = 0.dp,
-    modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun NewDestination(label: String, arrangement: CoverArrangement, shape: Shape, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    if (arrangement.list) NewDestinationRow(label, shape, modifier, enabled, onClick)
+    else NewDestinationTile(label, shape, modifier, arrangement.compact, enabled, onClick)
+}
+
+/** As [CoverTile]. */
+@Composable
+private fun NewDestinationTile(label: String, shape: Shape, modifier: Modifier, compact: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.clickable(enabled = enabled, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(aspectRatio).border(1.5.dp, colors.outlineVariant, RoundedCornerShape(cornerRadius.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Add, null, Modifier.size(34.dp), tint = colors.primary)
+    Column(modifier.clip(RoundedCornerShape(if (compact) 10.dp else 16.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(bottom = 4.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).border(1.5.dp, colors.outlineVariant, shape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(if (compact) 26.dp else 34.dp), tint = colors.primary)
         }
-        // [labelInset] starts the label on the same line as the names of the tiles beside it.
-        Text(label, Modifier.padding(start = labelInset, end = labelInset, top = 10.dp), style = MaterialTheme.typography.titleMedium,
+        Text(label, Modifier.padding(horizontal = 2.dp).padding(top = 7.dp),
+            style = if (compact) MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp) else MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
             color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Adding to an album only links the photos, so a tap on an album does it at once. */
+/** As [CoverRow]. */
 @Composable
-internal fun AlbumDestinationPage(albums: List<Album>, photos: List<Photo>, count: Int, onChoose: (Album) -> Unit, onCreate: (String) -> Unit, onDismiss: () -> Unit) {
+private fun NewDestinationRow(label: String, shape: Shape, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(56.dp).border(1.5.dp, colors.outlineVariant, shape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(24.dp), tint = colors.primary)
+        }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Adding to an album only links the photos, so a tap on an album does it at once. Albums look as on the Albums page. */
+@Composable
+internal fun AlbumDestinationPage(albums: List<Album>, photos: List<Photo>, count: Int, arrangement: CoverArrangement,
+    onColumnsChange: (Int) -> Unit, onChoose: (Album) -> Unit, onCreate: (String) -> Unit, onDismiss: () -> Unit) {
     var creating by remember { mutableStateOf(false) }
     DestinationPage(pluralStringResource(R.plurals.album_add_count, count, count), "album-destination-page", onDismiss) {
         Text(stringResource(R.string.album_destination_hint), Modifier.padding(start = 22.dp, end = 22.dp, bottom = 4.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LazyVerticalGrid(columns = GridCells.Adaptive(155.dp), modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            item(key = "new") {
-                NewDestinationTile(stringResource(R.string.album_create_new), 1f, 16, labelInset = 2.dp, modifier = Modifier.testTag("album-destination-new")) { creating = true }
-            }
-            items(albums, key = { it.id }) { album -> AlbumTile(album, photos, tag = "album-destination-${album.id}") { onChoose(album) } }
-        }
+        CoverCollection(albums, key = { it.id }, arrangement, stringResource(R.string.nav_albums),
+            entry = { album -> albumEntry(album, photos, tag = "album-destination-${album.id}") }, onOpen = onChoose, modifier = Modifier.weight(1f),
+            testTag = "album-destination-grid", top = 14.dp, bottomContentPadding = 24.dp, picking = true, onColumnsChange = onColumnsChange,
+            first = { shape -> NewDestination(stringResource(R.string.album_create_new), arrangement, shape, Modifier.testTag("album-destination-new")) { creating = true } })
     }
     if (creating) AlbumNameDialog(stringResource(R.string.album_new_title), stringResource(R.string.album_create_and_add),
         onDismiss = { creating = false }, onSave = onCreate)

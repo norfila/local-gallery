@@ -18,6 +18,7 @@ internal fun FoldersScreen(
     modifier: Modifier = Modifier,
     arrangement: CoverArrangement = CoverArrangement(),
     bottomContentPadding: Dp = 114.dp,
+    onColumnsChange: ((Int) -> Unit)? = null,
 ) {
     val folders = remember(photos) { photos.groupBy { it.folderKey }.entries.sortedBy { it.value.first().folder.lowercase() } }
     CoverCollection(folders, key = { it.key }, arrangement, stringResource(R.string.view_folders),
@@ -25,5 +26,6 @@ internal fun FoldersScreen(
             CoverEntry("folder-$key", contents.first().folder, contents.first(), contents.size,
                 pluralStringResource(R.plurals.item_count, contents.size, contents.size), countTag = "folder-count-$key")
         },
-        onOpen = { onOpen(it.key) }, modifier = modifier, testTag = "folder-grid", bottomContentPadding = bottomContentPadding)
+        onOpen = { onOpen(it.key) }, modifier = modifier, testTag = "folder-grid", bottomContentPadding = bottomContentPadding,
+        onColumnsChange = onColumnsChange)
 }

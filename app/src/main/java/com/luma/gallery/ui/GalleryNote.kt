@@ -25,6 +25,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -50,13 +51,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
-/** What a note says: an optional [title] above the [message], an [icon] and an optional action. */
+/**
+ * What a note says: an optional [title] above the [message], an [icon] and an optional action. With [millis] it stays
+ * that long, for which its [duration] has to be indefinite; see [showNote].
+ */
 internal class GalleryNoteVisuals(
     message: String,
     val title: String? = null,
     val icon: ImageVector = Icons.Outlined.Info,
     actionLabel: String? = null,
     override val duration: SnackbarDuration = if (actionLabel == null) SnackbarDuration.Short else SnackbarDuration.Long,
+    val millis: Long? = null,
 ) : SnackbarVisuals {
     /** The text and the action; a note on screen can be given new ones (see [CountingNote]). */
     var text by mutableStateOf(message)
@@ -73,12 +78,21 @@ internal object NoteIcons {
     val Info = Icons.Outlined.Info
 }
 
-/** Shows a note in the app's own design; see [GalleryNote]. */
+/** Shows a note in the app's own design (see [GalleryNote]), for [millis] or else as long as Material's notes. */
 internal suspend fun SnackbarHostState.showNote(message: String, title: String? = null, icon: ImageVector = NoteIcons.Info,
-    action: String? = null): SnackbarResult = showSnackbar(GalleryNoteVisuals(message, title, icon, action))
+    action: String? = null, millis: Long? = null): SnackbarResult = showSnackbar(
+    if (millis == null) GalleryNoteVisuals(message, title, icon, action)
+    else GalleryNoteVisuals(message, title, icon, action, SnackbarDuration.Indefinite, millis))
 
-/** How long a [CountingNote] stays, unless Android's accessibility settings ask for longer. */
-private const val COUNTING_NOTE_MILLIS = 2500L
+/** How long the notes after deleting ([CountingNote]), moving ([ActionNote]) and moving back stay. */
+internal const val QUICK_NOTE_MILLIS = 2500L
+
+/** How long a note stays that has more to read or whose action cannot be made up for later, such as undoing a move that deletes. */
+internal const val LONGER_NOTE_MILLIS = 3000L
+
+/** [millis] for a note, or longer if Android's accessibility settings ask for that. */
+internal fun AccessibilityManager?.noteMillis(millis: Long, action: Boolean): Long =
+    this?.calculateRecommendedTimeoutMillis(millis, containsIcons = true, containsText = true, containsControls = action) ?: millis
 
 /**
  * A note for something often done several times in a row, such as deleting photos one after another. While it is on
@@ -141,8 +155,7 @@ internal fun <T> rememberCountingNote(host: SnackbarHostState, icon: ImageVector
     val currentOnAction by rememberUpdatedState(onAction)
     return remember(host, icon) {
         CountingNote<T>(scope, host, icon, { items -> currentOnAction(items) }) { action ->
-            accessibility?.calculateRecommendedTimeoutMillis(COUNTING_NOTE_MILLIS, containsIcons = true, containsText = true,
-                containsControls = action) ?: COUNTING_NOTE_MILLIS
+            accessibility.noteMillis(QUICK_NOTE_MILLIS, action)
         }
     }
 }
@@ -167,6 +180,10 @@ internal object GalleryNotes {
 internal fun GallerySnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier, window: Boolean = false, bottom: Dp = 16.dp) {
     SnackbarHost(state, if (window) Modifier else modifier.fillMaxWidth()) { data ->
         val visuals = data.visuals as? GalleryNoteVisuals
+        visuals?.millis?.let { millis ->
+            val accessibility = LocalAccessibilityManager.current
+            LaunchedEffect(data) { delay(accessibility.noteMillis(millis, action = visuals.actionLabel != null)); data.dismiss() }
+        }
         val note = @Composable {
             GalleryNote(data.visuals.message, title = visuals?.title, icon = visuals?.icon ?: NoteIcons.Info,
                 action = data.visuals.actionLabel, onAction = data::performAction, onDismiss = data::dismiss)

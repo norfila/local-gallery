@@ -77,6 +77,7 @@ internal fun CountriesScreen(
     selectedUris: Set<String> = emptySet(),
     onSelectionChange: ((Set<String>) -> Unit)? = null,
     onColumnsChange: ((Int) -> Unit)? = null,
+    onCoverColumnsChange: ((Int) -> Unit)? = null,
     bottomContentPadding: Dp = 24.dp,
     /** A country to open straight away, for example from the statistics page. */
     initialCountry: String? = null,
@@ -159,7 +160,7 @@ internal fun CountriesScreen(
                                 pluralStringResource(R.plurals.item_count, group.photos.size, group.photos.size), countTag = "country-count-${group.key}")
                         },
                         onOpen = { selectedKey = it.key }, modifier = Modifier.weight(1f), testTag = "countries-grid", top = 12.dp,
-                        bottomContentPadding = bottomContentPadding)
+                        bottomContentPadding = bottomContentPadding, onColumnsChange = onCoverColumnsChange)
                 }
             }
         }

@@ -33,6 +33,7 @@ import com.luma.gallery.data.FavoriteFilter
 import com.luma.gallery.data.filterKey
 import com.luma.gallery.data.HiddenFileScanner
 import com.luma.gallery.data.PhotoFavorites
+import com.luma.gallery.data.PhotoMoveService
 import com.luma.gallery.data.mediaStoreUri
 import com.luma.gallery.data.userMessage
 import com.luma.gallery.R
@@ -544,6 +545,18 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (failure: Exception) { error = failure.userMessage(getApplication(), R.string.error_change) }
         }
+    }
+    /** Moved items that have a new URI, [replaced] from old to new, keep their albums, covers and hearts. */
+    fun photosReplaced(replaced: Map<String, String>) {
+        if (replaced.isEmpty()) return
+        fun Set<String>.follow() = if (any { it in replaced }) mapTo(LinkedHashSet()) { replaced[it] ?: it } else this
+        localFavorites = localFavorites.follow()
+        markedInAndroid = markedInAndroid.follow()
+        updateLibrary { store.replacePhotos(replaced) }
+    }
+    /** A move that had to copy can no longer be undone: the originals of [copied] go, see [PhotoMoveService]. */
+    fun deleteMovedOriginals(copied: Map<Photo, String>) {
+        if (copied.isNotEmpty()) viewModelScope.launch { PhotoMoveService(getApplication()).deleteOriginals(copied) }
     }
     fun addPhotos(id: Long, uris: Set<String>) = updateLibrary { store.addPhotos(id, uris) }
     fun removePhotos(id: Long, uris: Set<String>) = updateLibrary { store.removePhotos(id, uris) }

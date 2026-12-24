@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -31,7 +30,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.luma.gallery.R
 import com.luma.gallery.data.*
 import com.luma.gallery.widget.AlbumWidgetSize
@@ -77,7 +75,7 @@ internal fun FolderLayoutDialog(
     onDismiss: () -> Unit,
 ) {
     val (columns, layout, roundedCorners, showCounts) = arrangement
-    ArrangementSheet(open, R.string.folder_arrangement_title, "folder-layout-sheet", onDismiss, hint = null,
+    ArrangementSheet(open, R.string.folder_arrangement_title, "folder-layout-sheet", onDismiss, hint = R.string.folder_arrangement_hint,
         preview = { FolderArrangementPreview(columns, layout, roundedCorners, Modifier.padding(14.dp), showCounts) }) {
         FolderArrangementControls(columns, layout, roundedCorners, showCounts, onColumns, onLayout, onRoundedCorners, onShowCounts)
     }
@@ -135,20 +133,8 @@ internal fun LayoutChoiceRow(layout: PhotoLayout, onLayout: (PhotoLayout) -> Uni
             Icon(Icons.Outlined.Dashboard, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.settings_layout), style = MaterialTheme.typography.bodyMedium)
         }
-        Row(Modifier.fillMaxWidth().padding(start = 29.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))
-            .padding(3.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            options.forEach { option ->
-                val chosen = layout == option
-                val color = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                Row(Modifier.weight(1f).clip(CircleShape).background(if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    .selectable(chosen, role = Role.RadioButton, onClick = { onLayout(option) })
-                    .testTag("$tagPrefix-${option.name.lowercase()}").heightIn(min = 40.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-                    Icon(option.icon(), null, Modifier.size(16.dp), tint = color)
-                    Text(stringResource(option.labelRes), color = color, style = MaterialTheme.typography.bodySmall, fontSize = 12.sp, maxLines = 1)
-                }
-            }
-        }
+        SegmentedChoice(options.map { Segment(it, stringResource(it.labelRes), it.icon(), "$tagPrefix-${it.name.lowercase()}") }, layout, onLayout,
+            Modifier.padding(start = 29.dp))
     }
 }
 

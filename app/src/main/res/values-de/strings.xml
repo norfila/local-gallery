@@ -102,7 +102,7 @@
     <string name="viewer_more">Weitere Optionen</string>
     <string name="viewer_details">Details</string>
     <string name="viewer_add_to_album">Zu Album hinzufügen</string>
-    <string name="viewer_move">In Ordner verschieben</string>
+    <string name="viewer_move">Verschieben oder kopieren</string>
     <string name="viewer_open_with">Öffnen mit</string>
     <string name="viewer_use_as">Verwenden als</string>
     <string name="viewer_set_wallpaper">Als Hintergrund festlegen</string>
@@ -335,10 +335,10 @@
     <string name="empty_filter_message">Ändere deine Suche oder die Metadatenfilter.</string>
     <string name="selection_share">Auswahl teilen</string>
     <string name="selection_add_to_album">Auswahl zu Album hinzufügen</string>
-    <string name="selection_move">Auswahl in Ordner verschieben</string>
+    <string name="selection_move">Auswahl verschieben oder kopieren</string>
     <string name="selection_bar_share">Teilen</string>
     <string name="selection_bar_album">Zu Album</string>
-    <string name="selection_bar_move">Verschieben</string>
+    <string name="selection_bar_move">In Ordner</string>
     <string name="selection_bar_remove">Aus Album</string>
     <string name="welcome_title">Jedes Foto.\nEin bisschen näher.</string>
     <string name="welcome_message">Finde deine Lieblingsbilder, sammle sie in Alben und besuche die Orte, an denen du warst.</string>
@@ -373,6 +373,7 @@
     <string name="album_add_photos">Fotos hinzufügen</string>
     <string name="album_view_empty_message">Nichts in diesem Album passt zu dieser Ansicht.</string>
     <string name="album_view_show_all">Alle Elemente zeigen</string>
+    <string name="library_view_choose">Wählen, was die Bibliothek zeigt</string>
     <string name="album_view_choose">Wählen, was dieses Album zeigt</string>
     <string name="album_options">Albumoptionen</string>
     <plurals name="album_linked_photos_stay">
@@ -724,6 +725,42 @@
     <string name="edit_error_verify">Das Originalfoto oder der Speicherort der Kopie konnte nicht geprüft werden.</string>
 
     <!-- Move -->
+    <plurals name="move_hint">
+        <item quantity="one">Tippe auf einen Ordner, um dieses Element dorthin zu verschieben.</item>
+        <item quantity="other">Tippe auf einen Ordner, um diese Elemente dorthin zu verschieben.</item>
+    </plurals>
+    <plurals name="move_hint_app">
+        <item quantity="one">Die App, aus der es stammt, findet es dann nicht mehr.</item>
+        <item quantity="other">Apps wie WhatsApp finden die von ihnen gespeicherten Elemente dann nicht mehr.</item>
+    </plurals>
+    <plurals name="copy_hint">
+        <item quantity="one">Wähle einen oder mehrere Ordner. Das Original bleibt, wo es ist.</item>
+        <item quantity="other">Wähle einen oder mehrere Ordner. Die Originale bleiben, wo sie sind.</item>
+    </plurals>
+    <string name="copy_action">Kopieren</string>
+    <string name="copy_add_folder">Hinzufügen</string>
+    <string name="copy_already_here">Bereits hier</string>
+    <plurals name="copy_to_folders">
+        <item quantity="one">In %d Ordner kopieren</item>
+        <item quantity="other">In %d Ordner kopieren</item>
+    </plurals>
+    <string name="copy_button_size">%1$s · %2$s</string>
+    <string name="copy_done">In Ordner kopiert</string>
+    <plurals name="copy_done_folders">
+        <item quantity="one">In %d Ordner kopiert</item>
+        <item quantity="other">In %d Ordner kopiert</item>
+    </plurals>
+    <string name="copy_partial">%1$d kopiert, %2$d konnten nicht kopiert werden</string>
+    <plurals name="copy_undone">
+        <item quantity="one">Kopie entfernt</item>
+        <item quantity="other">Kopien entfernt</item>
+    </plurals>
+    <plurals name="copy_undo_failed">
+        <item quantity="one">%d Kopie konnte nicht entfernt werden</item>
+        <item quantity="other">%d Kopien konnten nicht entfernt werden</item>
+    </plurals>
+    <string name="copy_needs_locations">Erlaube Gallery den Zugriff auf Fotostandorte, um dieses Element zu kopieren. Sonst ginge der Standort in der Kopie verloren.</string>
+    <string name="copy_failed_storage">Das Element konnte nicht kopiert werden. Prüfe, ob genug Speicher frei ist, und versuche es erneut.</string>
     <string name="move_action">Verschieben</string>
     <string name="move_from">Aus %s</string>
     <string name="move_new_folder">Neuer Ordner</string>
@@ -733,14 +770,15 @@
     <string name="move_cancelled">Verschieben abgebrochen. Das Element wurde nicht verschoben.</string>
     <string name="move_request_failed">Android konnte die Anfrage für den Schreibzugriff nicht öffnen.</string>
     <string name="move_not_possible">Dieses Element kann nicht verschoben werden.</string>
-    <string name="move_requires_android_10">Zum Verschieben ist Android 10 oder neuer nötig.</string>
-    <string name="move_open_from_library">Öffne dieses Element aus der Mediathek, bevor du es verschiebst.</string>
+    <string name="move_requires_android_10">Zum Verschieben und Kopieren ist Android 10 oder neuer nötig.</string>
+    <string name="move_open_from_library">Öffne dieses Element aus der Mediathek, bevor du es verschiebst oder kopierst.</string>
     <string name="move_item_gone">Dieses Element ist nicht mehr verfügbar.</string>
     <string name="move_incompatible_folder">Wähle einen passenden Foto- oder Videoordner.</string>
     <string name="move_failed_removed">Das Element konnte nicht verschoben werden. Es wurde möglicherweise entfernt oder der Zugriff hat sich geändert.</string>
     <string name="move_write_denied">Android hat keinen Schreibzugriff erteilt. Das Element wurde nicht verschoben.</string>
     <string name="move_write_unavailable">Android konnte keinen Schreibzugriff für dieses Element erteilen.</string>
     <string name="move_not_allowed">Android erlaubt nicht, dieses Element in diesen Ordner zu verschieben.</string>
+    <string name="move_needs_locations">Erlaube Gallery den Zugriff auf Fotostandorte, um dieses Element zu verschieben. Sonst ginge sein Standort verloren.</string>
     <string name="move_failed_storage">Das Element konnte nicht verschoben werden. Prüfe, ob der Speicher verfügbar ist, und versuche es erneut.</string>
 
     <!-- Fallback names -->
@@ -874,6 +912,7 @@
     <!-- Lists, folder arrangement and info -->
     <string name="layout_list">Liste</string>
     <string name="arrangement_list_state">%1$s, %2$s</string>
+    <string name="folder_arrangement_hint">Tipp: Zieh im Raster zwei Finger zusammen oder auseinander, um zu ändern, wie viele in einer Reihe sind.</string>
     <string name="folder_arrangement_title">Ordner, Alben und Länder</string>
     <string name="folder_arrangement_preview_description">Vorschau: %1$s</string>
     <string name="settings_rounded_folder_corners">Abgerundete Ecken</string>

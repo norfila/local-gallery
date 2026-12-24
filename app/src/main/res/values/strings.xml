@@ -103,7 +103,7 @@
     <string name="viewer_more">More options</string>
     <string name="viewer_details">Details</string>
     <string name="viewer_add_to_album">Add to album</string>
-    <string name="viewer_move">Move to folder</string>
+    <string name="viewer_move">Move or copy</string>
     <string name="viewer_open_with">Open with</string>
     <string name="viewer_use_as">Use as</string>
     <string name="viewer_set_wallpaper">Set as wallpaper</string>
@@ -336,11 +336,11 @@
     <string name="empty_filter_message">Try changing your search or metadata filters.</string>
     <string name="selection_share">Share selection</string>
     <string name="selection_add_to_album">Add selection to album</string>
-    <string name="selection_move">Move selection to folder</string>
+    <string name="selection_move">Move or copy selection</string>
     <!-- One short word under each icon of the selection bar -->
     <string name="selection_bar_share">Share</string>
     <string name="selection_bar_album">To album</string>
-    <string name="selection_bar_move">Move</string>
+    <string name="selection_bar_move">To folder</string>
     <string name="selection_bar_remove">From album</string>
     <string name="welcome_title">Every photo.\nA little closer.</string>
     <string name="welcome_message">Find your favorites, gather them into collections, and revisit the places you\'ve been.</string>
@@ -375,6 +375,7 @@
     <string name="album_add_photos">Add photos</string>
     <string name="album_view_empty_message">Nothing in this album fits this view.</string>
     <string name="album_view_show_all">Show all items</string>
+    <string name="library_view_choose">Choose what the library shows</string>
     <string name="album_view_choose">Choose what this album shows</string>
     <string name="album_options">Album options</string>
     <plurals name="album_linked_photos_stay">
@@ -730,6 +731,42 @@
     <string name="edit_error_verify">Could not verify the original photo or the copy destination.</string>
 
     <!-- Move -->
+    <plurals name="move_hint">
+        <item quantity="one">Tap a folder to move this item there.</item>
+        <item quantity="other">Tap a folder to move these items there.</item>
+    </plurals>
+    <plurals name="move_hint_app">
+        <item quantity="one">The app it came from will no longer find it.</item>
+        <item quantity="other">Apps such as WhatsApp will no longer find the items they saved.</item>
+    </plurals>
+    <plurals name="copy_hint">
+        <item quantity="one">Choose one or more folders. The original stays where it is.</item>
+        <item quantity="other">Choose one or more folders. The originals stay where they are.</item>
+    </plurals>
+    <string name="copy_action">Copy</string>
+    <string name="copy_add_folder">Add</string>
+    <string name="copy_already_here">Already here</string>
+    <plurals name="copy_to_folders">
+        <item quantity="one">Copy to %d folder</item>
+        <item quantity="other">Copy to %d folders</item>
+    </plurals>
+    <string name="copy_button_size">%1$s · %2$s</string>
+    <string name="copy_done">Copied to folder</string>
+    <plurals name="copy_done_folders">
+        <item quantity="one">Copied to %d folder</item>
+        <item quantity="other">Copied to %d folders</item>
+    </plurals>
+    <string name="copy_partial">%1$d copied, %2$d could not be copied</string>
+    <plurals name="copy_undone">
+        <item quantity="one">Copy removed</item>
+        <item quantity="other">Copies removed</item>
+    </plurals>
+    <plurals name="copy_undo_failed">
+        <item quantity="one">%d copy could not be removed</item>
+        <item quantity="other">%d copies could not be removed</item>
+    </plurals>
+    <string name="copy_needs_locations">To copy this item, allow Gallery to read photo locations. Otherwise the copy would lose its location.</string>
+    <string name="copy_failed_storage">The item could not be copied. Check that there is enough free storage and try again.</string>
     <string name="move_action">Move</string>
     <string name="move_from">From %s</string>
     <string name="move_new_folder">New folder</string>
@@ -739,14 +776,15 @@
     <string name="move_cancelled">Move cancelled. The item has not been moved.</string>
     <string name="move_request_failed">Android could not open the write access request.</string>
     <string name="move_not_possible">This item cannot be moved.</string>
-    <string name="move_requires_android_10">Moving files requires Android 10 or later.</string>
-    <string name="move_open_from_library">Open this item from the library before moving it.</string>
+    <string name="move_requires_android_10">Moving and copying files requires Android 10 or later.</string>
+    <string name="move_open_from_library">Open this item from the library before moving or copying it.</string>
     <string name="move_item_gone">This item is no longer available.</string>
     <string name="move_incompatible_folder">Choose a compatible photo or video folder.</string>
     <string name="move_failed_removed">The item could not be moved. It may have been removed or its access changed.</string>
     <string name="move_write_denied">Android did not grant write access. The item has not been moved.</string>
     <string name="move_write_unavailable">Android could not grant write access to this item.</string>
     <string name="move_not_allowed">Android does not allow moving this item to that folder.</string>
+    <string name="move_needs_locations">To move this item, allow Gallery to read photo locations. Otherwise its location would be lost.</string>
     <string name="move_failed_storage">The item could not be moved. Check that its storage is available and try again.</string>
 
     <!-- Fallback names -->
@@ -880,6 +918,7 @@
     <!-- Lists, folder arrangement and info -->
     <string name="layout_list">List</string>
     <string name="arrangement_list_state">%1$s, %2$s</string>
+    <string name="folder_arrangement_hint">Tip: in the grid, pinch or spread two fingers to change how many are in a row.</string>
     <string name="folder_arrangement_title">Folders, albums and countries</string>
     <string name="folder_arrangement_preview_description">Preview: %1$s</string>
     <string name="settings_rounded_folder_corners">Rounded corners</string>

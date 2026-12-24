@@ -136,6 +136,19 @@ class LibraryStore(context: Context) : Closeable {
 
     fun setMarkedInAndroid(uris: Set<String>, marked: Boolean) = setUris("android_favorites", uris, marked)
 
+    /** Hands everything kept for a photo to its new URI, [replaced] from old to new: albums, covers, hearts and ratings. */
+    fun replacePhotos(replaced: Map<String, String>) {
+        helper.writableDatabase.transaction { db ->
+            replaced.forEach { (old, new) ->
+                val uri = ContentValues().apply { put("uri", new) }
+                for (table in listOf("album_photos", "ratings", "favorites", "android_favorites")) {
+                    db.updateWithOnConflict(table, uri, "uri = ?", arrayOf(old), SQLiteDatabase.CONFLICT_REPLACE)
+                }
+                db.update("albums", ContentValues().apply { put("cover_uri", new) }, "cover_uri = ?", arrayOf(old))
+            }
+        }
+    }
+
     override fun close() = helper.close()
 
     private fun uris(table: String): Set<String> = helper.readableDatabase.query(table, arrayOf("uri"), null, null, null, null, null).use { cursor ->

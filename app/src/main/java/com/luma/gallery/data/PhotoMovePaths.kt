@@ -16,6 +16,9 @@ object PhotoMovePaths {
         return parts.joinToString("/", postfix = "/")
     }
 
+    /** Whether [path] lies in a folder that belongs to one app, such as WhatsApp's. */
+    fun inAppFolder(path: String): Boolean = path.startsWith("Android/media/", ignoreCase = true)
+
     fun newFolder(name: String, video: Boolean): String? =
         folderName(name)?.let { normalize("${if (video) "Movies" else "Pictures"}/$it", video) }
 
@@ -37,11 +40,11 @@ object PhotoMovePaths {
 
     /**
      * Folders that can take all of [moving]: valid for every kind in it, on a volume it uses. Each item stays on
-     * its own volume. The folder the whole selection already shares is left out.
+     * its own volume. The folder the whole selection already shares is left out, unless [withCurrent] (for copying).
      */
-    fun sharedDestinations(library: List<Photo>, moving: List<Photo>): List<String> {
+    fun sharedDestinations(library: List<Photo>, moving: List<Photo>, withCurrent: Boolean = false): List<String> {
         val kinds = moving.mapTo(hashSetOf()) { it.isVideo }
-        val current = moving.map { it.folderKey.substringAfter(':') }.distinct().singleOrNull().orEmpty()
+        val current = if (withCurrent) "" else moving.map { it.folderKey.substringAfter(':') }.distinct().singleOrNull().orEmpty()
         return moving.mapTo(hashSetOf()) { it.folderKey.substringBefore(':', "") }.flatMap { volume ->
             kinds.map { video -> destinations(library, volume, current, video).toSet() }.reduce { all, next -> all intersect next }
         }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
