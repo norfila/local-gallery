@@ -54,6 +54,12 @@ internal data class CoverArrangement(
     val list get() = layout == PhotoLayout.LIST
     val perRow get() = if (list) 1 else columns.coerceIn(1, 6)
     val compact get() = perRow >= 4
+
+    /** The space between the covers of a row. */
+    val gap get() = if (compact) 4.dp else 8.dp
+
+    /** The rounding of their corners. */
+    val corner get() = if (!roundedCorners) 0.dp else if (list || compact) 10.dp else 16.dp
 }
 
 /**
@@ -102,26 +108,40 @@ internal fun <T> CoverCollection(
     onColumnsChange: ((Int) -> Unit)? = null,
     first: (@Composable (Shape) -> Unit)? = null,
 ) {
-    val description = if (arrangement.list) stringResource(R.string.layout_list)
-        else stringResource(R.string.grid_state, pageName, pluralStringResource(R.plurals.column_count, arrangement.perRow, arrangement.perRow))
-    val shape = coverShape(arrangement)
-    LazyVerticalGrid(columns = GridCells.Fixed(arrangement.perRow), modifier = modifier.fillMaxSize()
-        .pinchColumns(arrangement.perRow, onColumnsChange.takeUnless { arrangement.list }).testTag(testTag)
-        .semantics { stateDescription = description },
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (arrangement.list) top / 2 else top, bottom = bottomContentPadding),
-        horizontalArrangement = Arrangement.spacedBy(if (arrangement.compact) 4.dp else 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (arrangement.list) 2.dp else if (arrangement.compact) 12.dp else 14.dp)) {
-        if (first != null) item(key = "first") { first(shape) }
-        items(items, key = key) { item ->
-            val shown = entry(item)
-            if (arrangement.list) CoverRow(shown, shape, arrangement.showCounts, enabled = enabled, arrow = !picking) { onOpen(item) }
-            else CoverTile(shown, shape, arrangement.compact, arrangement.showCounts, enabled = enabled) { onOpen(item) }
+    val resizing = rememberListResizing(GridLists)
+    fun with(count: Int) = if (arrangement.list) arrangement else arrangement.copy(columns = count)
+    ResizedLists(resizing, arrangement.perRow, onColumnsChange.takeUnless { arrangement.list }, CoverSideMargin, { with(it).gap }, { with(it).corner },
+        modifier.fillMaxSize(), squarePictures = true, mayHold = { it != FirstKey },
+        held = { held, count ->
+            // The cover between two fingers, drawn above the lists while they resize the covers.
+            items.firstOrNull { key(it) == held }?.let { CoverTile(entry(it), coverShape(with(count)), with(count).compact, arrangement.showCounts) { } }
+        }) { state, count, listModifier ->
+        val arranged = with(count)
+        val description = if (arranged.list) stringResource(R.string.layout_list)
+            else stringResource(R.string.grid_state, pageName, pluralStringResource(R.plurals.column_count, count, count))
+        val shape = coverShape(arranged)
+        LazyVerticalGrid(columns = GridCells.Fixed(count), state = state, modifier = listModifier.testTag(testTag).semantics { stateDescription = description },
+            contentPadding = PaddingValues(start = CoverSideMargin, end = CoverSideMargin, top = if (arranged.list) top / 2 else top, bottom = bottomContentPadding),
+            horizontalArrangement = Arrangement.spacedBy(arranged.gap),
+            verticalArrangement = Arrangement.spacedBy(if (arranged.list) 2.dp else if (arranged.compact) 12.dp else 14.dp)) {
+            if (first != null) item(key = FirstKey) { first(shape) }
+            items(items, key = key) { item ->
+                val shown = entry(item)
+                if (arranged.list) CoverRow(shown, shape, arranged.showCounts, enabled = enabled, arrow = !picking) { onOpen(item) }
+                else CoverTile(shown, shape, arranged.compact, arranged.showCounts, Modifier.leavesPlaceTo(resizing, key(item)), enabled = enabled) { onOpen(item) }
+            }
         }
     }
 }
 
+/** The key of the tile of its own that can come before the covers. */
+private const val FirstKey = "first"
+
+/** The margin left and right of the covers. */
+private val CoverSideMargin = 16.dp
+
 internal fun coverShape(arrangement: CoverArrangement): Shape =
-    if (arrangement.roundedCorners) RoundedCornerShape(if (arrangement.list || arrangement.compact) 10.dp else 16.dp) else RectangleShape
+    if (arrangement.roundedCorners) RoundedCornerShape(arrangement.corner) else RectangleShape
 
 /** A square cover, the name on one line and, with [showCount], the number of items in grey under it. */
 @Composable

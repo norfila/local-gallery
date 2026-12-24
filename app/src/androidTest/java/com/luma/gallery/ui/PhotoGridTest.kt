@@ -318,6 +318,8 @@ class PhotoGridTest {
             assertEquals("Further outward pinching stays at one column", 1, columns.value)
             assertTrue("No out-of-range preference is emitted", changes.isNotEmpty() && changes.all { it in 1..6 })
         }
+        // The photo between the fingers is in view now, not the first one.
+        compose.onNodeWithTag("photo-grid").performScrollToIndex(0)
         val first = compose.onNodeWithTag("photo-tile-0").fetchSemanticsNode().boundsInRoot
         val second = compose.onNodeWithTag("photo-tile-1").fetchSemanticsNode().boundsInRoot
         assertTrue("The final layout actually has one photo per row", second.top > first.bottom)

@@ -39,6 +39,8 @@ class CoverCollectionTest {
             assertTrue(changes.all { it in 1..6 })
             assertEquals(emptyList<Int>(), opened)
         }
+        // The cover between the fingers is in view now, not the first one.
+        compose.onNodeWithTag("covers").performScrollToIndex(0)
         compose.onNodeWithTag("tile-0").performTouchInput { click() }
         compose.runOnIdle { assertEquals("A tap still opens one", listOf(0), opened) }
     }

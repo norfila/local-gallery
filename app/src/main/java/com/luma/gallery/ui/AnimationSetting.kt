@@ -9,10 +9,11 @@ import androidx.compose.runtime.compositionLocalOf
  * window is not affected and follows Android's own animation settings either way: loading circles, the side menu,
  * sheets, zooming.
  *
- * Three motions within a window follow the switch as well, because they were asked for that way: a photo swiped down
+ * Four motions within a window follow the switch as well, because they were asked for that way: a photo swiped down
  * going back into its small picture or back into place (see [PhotoViewer]), the map's bubbles flying apart and
- * together as they split and merge (see [BubbleMotion]), and a small picture that still has to be read appearing
- * softly (see thumbnailRequest). While it is off, the viewer closes, the photo returns, the bubbles change and the
- * small pictures appear at once.
+ * together as they split and merge (see [BubbleMotion]), a small picture that still has to be read appearing softly (see
+ * thumbnailRequest), and the pictures of a page resizing with two fingers (see [ResizedLists]). While it is off, the
+ * viewer closes, the photo returns, the bubbles change, the small pictures appear and the number in a row changes at
+ * once.
  */
 internal val LocalAnimations = compositionLocalOf { true }

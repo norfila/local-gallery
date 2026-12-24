@@ -14,12 +14,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -102,6 +100,12 @@ internal class PhotoSelectionDrag(
 /** The margin left and right of the small pictures. */
 private val PhotoGridSideMargin = 12.dp
 
+/** The rounding of their corners, where it is on. */
+private val PhotoTileCorner = 12.dp
+
+/** The space between them. */
+private val PhotoGridGap = 5.dp
+
 @Composable
 internal fun PhotoGrid(
     photos: List<Photo>, selected: Set<String>, onClick: (Photo) -> Unit, onLongClick: (Photo) -> Unit,
@@ -129,8 +133,10 @@ internal fun PhotoGrid(
     val sections = content.sections
     val orderedUris = content.uris
     val indices = content.indices
-    val gridState = rememberLazyGridState()
-    val masonryState = rememberLazyStaggeredGridState()
+    val gridResizing = rememberListResizing(GridLists)
+    val masonryResizing = rememberListResizing(MasonryLists)
+    val gridState = gridResizing.rest.state
+    val masonryState = masonryResizing.rest.state
     // A marked photo (an album's cover) is ringed, and the list opens where it is unless it is in view already. Only
     // the photo marked at opening counts: one marked later is where the person just tapped.
     val markedAtOpening = remember { markedUri }
@@ -296,32 +302,45 @@ internal fun PhotoGrid(
             } finally { drag = null }
         }
     }
-    val gridDescription = if (list) stringResource(layout.labelRes) else stringResource(R.string.grid_state, stringResource(layout.labelRes),
-        pluralStringResource(R.plurals.column_count, gridColumns, gridColumns))
     // Where the list is on the screen, for a photo on its way back into its small picture: it is cut to this area,
     // so it goes under the bar above the list as its small picture does.
     val listArea = remember { PhotoListArea() }
-    val gridModifier = modifier.fillMaxWidth().pinchColumns(columns, onColumnsChange.takeUnless { list }).then(selectionModifier).then(coastingTapModifier).testTag("photo-grid")
-        .semantics { stateDescription = gridDescription }.photoListArea(listArea)
+    val pageModifier = modifier.fillMaxWidth()
+    val touchModifier = selectionModifier.then(coastingTapModifier).photoListArea(listArea)
     val padding = PaddingValues(start = PhotoGridSideMargin, end = PhotoGridSideMargin, bottom = bottomContentPadding)
+    val described: @Composable (Modifier, Int) -> Modifier = { listModifier, count ->
+        val description = if (list) stringResource(layout.labelRes) else stringResource(R.string.grid_state, stringResource(layout.labelRes),
+            pluralStringResource(R.plurals.column_count, count, count))
+        listModifier.testTag("photo-grid").semantics { stateDescription = description }
+    }
+    val tile: @Composable (Photo, Modifier) -> Unit = { photo, tileModifier ->
+        PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
+            { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks, tileModifier)
+    }
+    // The photo between two fingers, drawn above the lists while they resize the photos.
+    val held: @Composable (Any, Int) -> Unit = { uri, _ -> photos.firstOrNull { it.uri == uri }?.let { tile(it, Modifier) } }
+    val corner = if (LocalRoundedPhotoCorners.current) PhotoTileCorner else 0.dp
     CompositionLocalProvider(LocalPhotoListArea provides listArea) {
     if (layout == PhotoLayout.MASONRY) {
-        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(columns.coerceIn(1, 6)), state = masonryState,
-            modifier = gridModifier, contentPadding = padding, flingBehavior = fling, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalItemSpacing = 5.dp) {
+        ResizedLists(masonryResizing, gridColumns, onColumnsChange, PhotoGridSideMargin, { PhotoGridGap }, { corner }, pageModifier, touchModifier,
+            mayHold = { it in indices }, held = held) { state, count, listModifier ->
+        LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(count), state = state,
+            modifier = described(listModifier, count), contentPadding = padding, flingBehavior = fling, horizontalArrangement = Arrangement.spacedBy(PhotoGridGap), verticalItemSpacing = PhotoGridGap) {
             sections.forEach { (month, entries) ->
                 if (month.isNotEmpty()) item(key = "header-$month", span = StaggeredGridItemSpan.FullLine, contentType = "month") {
                     PhotoMonthHeader(month, entries, selected, onSelectionChange)
                 }
-                items(entries, key = Photo::uri, contentType = { "photo" }) { photo ->
-                    PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks)
-                }
+                items(entries, key = Photo::uri, contentType = { "photo" }) { photo -> tile(photo, Modifier.leavesPlaceTo(masonryResizing, photo.uri)) }
             }
+        }
         }
     } else {
         // The list is a one-column grid, so range selection and auto-scroll work unchanged.
-        LazyVerticalGrid(columns = GridCells.Fixed(gridColumns), state = gridState,
-            modifier = gridModifier, contentPadding = padding, flingBehavior = fling, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(if (list) 2.dp else 5.dp)) {
+        ResizedLists(gridResizing, gridColumns, onColumnsChange.takeUnless { list }, PhotoGridSideMargin, { PhotoGridGap }, { corner }, pageModifier, touchModifier,
+            mayHold = { it in indices }, held = held) { state, count, listModifier ->
+        LazyVerticalGrid(columns = GridCells.Fixed(count), state = state,
+            modifier = described(listModifier, count), contentPadding = padding, flingBehavior = fling, horizontalArrangement = Arrangement.spacedBy(PhotoGridGap),
+            verticalArrangement = Arrangement.spacedBy(if (list) 2.dp else PhotoGridGap)) {
             sections.forEach { (month, entries) ->
                 if (month.isNotEmpty()) item(key = "header-$month", span = { GridItemSpan(maxLineSpan) }, contentType = "month") {
                     PhotoMonthHeader(month, entries, selected, onSelectionChange)
@@ -329,10 +348,10 @@ internal fun PhotoGrid(
                 items(entries, key = Photo::uri, contentType = { if (list) "row" else "photo" }) { photo ->
                     if (list) PhotoListRow(photo, photo.uri in selected, selected.isNotEmpty(),
                         { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks)
-                    else PhotoTile(photo, photo.uri in selected, selected.isNotEmpty(), layout,
-                        { click(photo) }, { onLongClick(photo) }, onSelectionChange != null, badge?.invoke(photo), photo.uri == markedUri, showMarks)
+                    else tile(photo, Modifier.leavesPlaceTo(gridResizing, photo.uri))
                 }
             }
+        }
         }
     }
     }
@@ -366,13 +385,13 @@ private fun PhotoMonthHeader(month: String, entries: List<Photo>, selected: Set<
 @Composable
 private fun PhotoTile(photo: Photo, selected: Boolean, selecting: Boolean, layout: PhotoLayout,
     onClick: () -> Unit, onLongClick: () -> Unit, parentHandlesLongPress: Boolean, badge: String? = null, marked: Boolean = false,
-    marks: Boolean = true) {
+    marks: Boolean = true, modifier: Modifier = Modifier) {
     val ratio = if (layout == PhotoLayout.MASONRY && photo.width > 0 && photo.height > 0)
         (photo.width.toFloat() / photo.height).coerceIn(.35f, 3f) else 1f
     val rounded = LocalRoundedPhotoCorners.current
-    val shape = if (rounded) RoundedCornerShape(12.dp) else RectangleShape
+    val shape = if (rounded) RoundedCornerShape(PhotoTileCorner) else RectangleShape
     val selectLabel = stringResource(R.string.grid_select_item, photo.name)
-    Box(Modifier.fillMaxWidth().aspectRatio(ratio).viewedInPlace(photo.uri, if (rounded) 12.dp else 0.dp)
+    Box(modifier.fillMaxWidth().aspectRatio(ratio).viewedInPlace(photo.uri, if (rounded) PhotoTileCorner else 0.dp)
         .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
         .testTag("photo-tile-${photo.id}").semantics {
             this.selected = selected

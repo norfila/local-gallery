@@ -11,6 +11,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 
 /**
+ * The way without motion, for when Animations is off (Settings); with it, see [ResizedLists].
+ *
  * Two fingers change how many tiles are in a row: pinched, more and smaller ones; spread, fewer and larger ones, from
  * 1 to 6. Once a second finger joins, the gesture is only that until both lift, also when a limit is reached, so it
  * neither scrolls nor taps nor selects. Without [onColumnsChange] nothing is listened for.
