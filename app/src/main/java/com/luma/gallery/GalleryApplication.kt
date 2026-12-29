@@ -10,11 +10,19 @@ import coil.decode.ImageDecoderDecoder
 import coil.decode.VideoFrameDecoder
 import com.luma.gallery.image.MediaStoreThumbnailFetcher
 import com.luma.gallery.image.ThumbnailKeeper
+import com.luma.gallery.image.removeUnfinishedEdits
+import kotlin.concurrent.thread
 
 /** One bounded thumbnail loader is shared by every photo/video grid. */
 class GalleryApplication : Application(), ImageLoaderFactory {
     private val thumbnails by lazy {
         ThumbnailKeeper(ThumbnailKeeper.bytesFor((getSystemService(ACTIVITY_SERVICE) as ActivityManager).memoryClass))
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val started = System.currentTimeMillis()
+        thread(name = "unfinished-edits", priority = Thread.MIN_PRIORITY) { removeUnfinishedEdits(cacheDir, started) }
     }
 
     override fun onTrimMemory(level: Int) {

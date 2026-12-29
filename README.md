@@ -17,8 +17,8 @@ A calm, fast gallery for the photos and videos on your Android phone. Everything
 - Photos grouped by country, worked out on the phone without an online service
 - Albums without copying files, linked folders and home-screen widgets
 - Viewer with sharp zoom, video playback, animated GIFs and full photo details
-- Crop, adjust colors, add filters, draw and write on photos, saved as a copy or in place of the original; move or copy files between folders with undo
-- Bin with restore (Android 11+) and a separate page for hidden media
+- Edit photos (crop, colors, filters, drawing, text, hiding parts) and cut videos, saved as a copy or in place of the original
+- Move or copy files between folders with undo, a bin with restore (Android 11+) and a separate page for hidden media
 - Light, dark or pure black, ten color palettes, in English or German
 
 More detail: [docs/guide.md](docs/guide.md)
@@ -33,8 +33,8 @@ More detail: [docs/guide.md](docs/guide.md)
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/countries.png" width="240" alt="Countries page with one cover photo per country"><br>Photos by country, worked out offline</td>
-    <td align="center"><img src="docs/screenshots/statistics.png" width="240" alt="Statistics page with photo count, storage, years and places"><br>Statistics for the library</td>
-    <td align="center"><img src="docs/screenshots/editor.png" width="240" alt="Photo editor with a text and a red circle drawn around a boat"><br>Crop, filter, draw and write on photos</td>
+    <td align="center"><img src="docs/screenshots/statistics.png" width="240" alt="Statistics page with a graph of the photos by year, storage and places"><br>Statistics for the library</td>
+    <td align="center"><img src="docs/screenshots/editor.png" width="240" alt="Photo editor with a text and a red circle drawn around the sun"><br>Crop, filter, draw, write and hide parts</td>
   </tr>
 </table>
 

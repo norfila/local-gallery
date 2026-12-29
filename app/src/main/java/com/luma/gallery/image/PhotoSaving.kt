@@ -103,10 +103,20 @@ internal suspend fun writeEditedPhoto(context: Context, photo: Photo, working: B
     fullSize
 }
 
+private const val EDITED_FILE = "edited-"
+
 /** Runs [use] with a file of the app that is gone afterwards. */
 internal suspend fun <T> withEditedFile(context: Context, ending: String = ".jpg", use: suspend (File) -> T): T {
-    val file = withContext(Dispatchers.IO) { File.createTempFile("edited-", ending, context.cacheDir) }
+    val file = withContext(Dispatchers.IO) { File.createTempFile(EDITED_FILE, ending, context.cacheDir) }
     try { return use(file) } finally { file.delete() }
+}
+
+/**
+ * Removes the files of [withEditedFile] that stayed in [cache] because the app was closed in the middle of a save; a long
+ * video's can be very large. Only those last written before [started], when the app started: a later one is in use.
+ */
+internal fun removeUnfinishedEdits(cache: File, started: Long) {
+    cache.listFiles { file -> file.isFile && file.name.startsWith(EDITED_FILE) && file.lastModified() < started }?.forEach(File::delete)
 }
 
 /** The new photo, and whether it has the full size of its original. */

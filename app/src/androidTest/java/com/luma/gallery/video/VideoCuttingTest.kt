@@ -183,13 +183,14 @@ class VideoCuttingTest {
 
     @Test fun aCancelledCutLeavesNothing() = runBlocking {
         val video = video(CountingVideo(mime = MediaFormat.MIMETYPE_VIDEO_HEVC, seconds = 8))
+        val before = context.cacheDir.list()!!.toSet()
         val cutting = launch(Dispatchers.Main) { saveCutCopy(context, video, VideoCut(500, 8_000), video.durationMillis) }
         delay(400)
         assertTrue(cutting.isActive)
         cutting.cancel()
         cutting.join()
         assertTrue(rows().none { it.lastPathSegment != video.uri.substringAfterLast('/') })
-        assertTrue(context.cacheDir.listFiles()!!.none { it.name.startsWith("edited-") })
+        assertTrue(context.cacheDir.list()!!.none { it.startsWith("edited-") && it !in before })
     }
 
     @Test fun withoutRoomNothingIsTouched() = runBlocking {

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.29.0] - 2026-12-29
+
+### Added
+- **Edit photos** in a new window with six tools:
+  - **Crop** freely or to a fixed shape, rotate and mirror.
+  - **Adjust** brightness, contrast, color, warmth and tint.
+  - **Filters:** seven looks with a strength.
+  - **Draw** with pen, highlighter, arrow, rectangle, circle and eraser.
+  - **Text** written directly on the photo; drag it to move it, use two fingers to resize and turn it.
+  - **Hide:** cover, blur or pixelate parts of a photo. The saved photo no longer contains what was there. Use Cover for writing and codes.
+- **Cut videos:** Edit below a video cuts off its start and end, exact to the picture.
+- **Replace the original** when saving (Android 11 and newer), or save a copy as before. A replaced photo or video keeps its name, folder, date, albums and heart; the old one goes to the bin for 30 days.
+- Statistics: photos by year as a graph. Tap a year to filter the library by it, or zoom in with two fingers to see its months.
+
+### Changed
+- Edited photos are saved in full size instead of at most 4,096 pixels, and keep their rating, title, keywords and camera details. Ultra HDR photos keep their HDR effect on Android 14 and newer.
+- Edited copies are saved in the folder of the original. Where Android does not allow that, they go to Pictures/Gallery or Movies/Gallery, and the note after saving says so.
+- Photos, folders, albums and countries resize with your fingers when you pinch or spread, instead of jumping from one number in a row to the next.
+- The bin shows what was deleted last first, without days on the photos. Select items to see on which day they will be deleted forever.
+
+### Fixed
+- Tapping the preview in a camera app right after the shot could open the library instead of the photo. Gallery now waits until the photo is saved, and it also understands the older request many cameras send.
+- After saving an edited copy, swiping to the other photos did not work until the photo was closed and opened again.
+
 ## [0.28.0] - 2026-12-24
 
 ### Added
