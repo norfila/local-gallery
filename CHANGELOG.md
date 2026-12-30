@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **Privacy policy:** rewritten and shorter. It says what matters most: your rights, what is stored, what leaves the device and who to ask.
+
 ## [0.29.0] - 2026-12-29
 
 ### Added
