@@ -109,7 +109,7 @@ class GalleryV4UiTest {
         // The bundled privacy policy opens from Settings, without its page title or language link.
         compose.onNodeWithTag("settings-privacy").performScrollTo().performClick()
         compose.onNodeWithTag("privacy-policy").assertIsDisplayed()
-        compose.onNodeWithText("yggdrasil@tuta.com", substring = true).assertExists()
+        compose.onNodeWithText("info@norfila.com", substring = true).assertExists()
         // Settings behind the policy names OpenFreeMap too (Online map), so look inside the policy only.
         compose.onNode(hasText("OpenFreeMap", substring = true) and hasAnyAncestor(hasTestTag("privacy-policy"))).assertExists()
         compose.onNodeWithText("Deutsche Fassung", substring = true).assertDoesNotExist()
